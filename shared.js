@@ -22,6 +22,14 @@ const ABSENCE_TYPES = {
   intemperies: { label: "Intempéries", code: "INT", icon: "🌧️" },
   rcr: { label: "Repos RCR", code: "RCR", icon: "🛋️" }
 };
+const TYPE_OPTIONS = ABSENCE_TYPES;
+
+if (typeof window !== "undefined") {
+  window.MOIS_NOMS = MOIS_NOMS;
+  window.MOIS_COURTS = MOIS_COURTS;
+  window.ABSENCE_TYPES = ABSENCE_TYPES;
+  window.TYPE_OPTIONS = TYPE_OPTIONS;
+}
 
 const DEFAULT_CONFIG = {
   plaques: ["1-TQP-700", "2-BSW-604"],
@@ -158,6 +166,13 @@ async function cloudSaveFeuille(key, formData) {
     const parts = key.split("_");
     const mois = parseInt(formData.mois !== undefined ? formData.mois : parts[2]);
     const annee = parseInt(formData.annee !== undefined ? formData.annee : parts[3]);
+    const now = new Date().toISOString();
+    formData._updated_at = now;
+
+    // S'assurer que le cache local a également l'horodatage
+    try {
+      localStorage.setItem(key, JSON.stringify(formData));
+    } catch (e) {}
 
     const { error } = await client.from("feuilles_heures").upsert({
       key: key,
@@ -166,7 +181,7 @@ async function cloudSaveFeuille(key, formData) {
       nom: (formData.nom || "").trim(),
       prenom: (formData.prenom || "").trim(),
       data: formData,
-      updated_at: new Date().toISOString()
+      updated_at: now
     });
     if (error) throw error;
     return true;
@@ -241,21 +256,40 @@ async function cloudFullSync(showToasts = false) {
         if (!localRaw) {
           localStorage.setItem(row.key, JSON.stringify(row.data));
           downloaded++;
+        } else {
+          try {
+            const localData = JSON.parse(localRaw);
+            const remoteTime = new Date(row.updated_at || 0).getTime();
+            const localTime = new Date(localData._updated_at || 0).getTime();
+            // Télécharger si la version distante est plus récente
+            if (remoteTime > localTime) {
+              localStorage.setItem(row.key, JSON.stringify(row.data));
+              downloaded++;
+            }
+          } catch (e) {}
         }
       });
     }
 
-    // 3. Envoyer les feuilles locales manquantes vers le cloud
+    // 3. Envoyer les feuilles locales manquantes ou plus récentes vers le cloud
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
       if (k && k.startsWith("heures_v2_")) {
-        if (!remoteMap.has(k)) {
-          try {
-            const localData = JSON.parse(localStorage.getItem(k));
+        const remoteRow = remoteMap.get(k);
+        try {
+          const localData = JSON.parse(localStorage.getItem(k));
+          if (!remoteRow) {
             await cloudSaveFeuille(k, localData);
             uploaded++;
-          } catch (e) {}
-        }
+          } else {
+            const remoteTime = new Date(remoteRow.updated_at || 0).getTime();
+            const localTime = new Date(localData._updated_at || 0).getTime();
+            if (localTime > remoteTime) {
+              await cloudSaveFeuille(k, localData);
+              uploaded++;
+            }
+          }
+        } catch (e) {}
       }
     }
 
@@ -339,25 +373,29 @@ function isBelgianHoliday(jour, moisIdx, annee) {
  * Gestion du Thème Clair / Sombre
  */
 function initTheme() {
-  const savedTheme = localStorage.getItem("app_theme");
-  if (savedTheme) {
-    document.documentElement.setAttribute("data-theme", savedTheme);
-  } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
-    document.documentElement.setAttribute("data-theme", "dark");
-  }
+  try {
+    const savedTheme = localStorage.getItem("app_theme");
+    if (savedTheme) {
+      document.documentElement.setAttribute("data-theme", savedTheme);
+    } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+      document.documentElement.setAttribute("data-theme", "dark");
+    }
+  } catch (e) {}
 }
 
 function toggleTheme() {
-  const cur = document.documentElement.getAttribute("data-theme");
-  const next = (cur === "dark") ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
-  localStorage.setItem("app_theme", next);
+  try {
+    const cur = document.documentElement.getAttribute("data-theme");
+    const next = (cur === "dark") ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem("app_theme", next);
 
-  const btn = document.getElementById("themeToggleBtn");
-  if (btn) {
-    btn.innerHTML = (next === "dark") ? "☀️" : "🌙";
-    btn.title = (next === "dark") ? "Passer en mode clair" : "Passer en mode sombre";
-  }
+    const btn = document.getElementById("themeToggleBtn");
+    if (btn) {
+      btn.innerHTML = (next === "dark") ? "☀️" : "🌙";
+      btn.title = (next === "dark") ? "Passer en mode clair" : "Passer en mode sombre";
+    }
+  } catch (e) {}
 }
 
 initTheme();
@@ -443,8 +481,51 @@ function parseHM(str) {
   return (h || 0) + (m || 0) / 60;
 }
 
-function getStorageKey(mois, annee) {
+function formatHM(hours) {
+  return toHHMM((hours || 0) * 3600);
+}
+
+function slugifyWorker(nom, prenom) {
+  const sanitize = (str) => String(str || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+
+  const n = sanitize(nom);
+  const p = sanitize(prenom);
+  return [n, p].filter(Boolean).join("_");
+}
+
+function getStorageKey(mois, annee, nom = "", prenom = "") {
+  const slug = slugifyWorker(nom, prenom);
+  if (slug) {
+    return `heures_v2_${mois}_${annee}_${slug}`;
+  }
   return `heures_v2_${mois}_${annee}`;
+}
+
+function getActiveStorageKey(mois, annee, nom = "", prenom = "") {
+  const specificKey = getStorageKey(mois, annee, nom, prenom);
+  if (localStorage.getItem(specificKey)) return specificKey;
+
+  // Fallback rétrocompatible : chercher la clé sans suffixe
+  const legacyKey = `heures_v2_${mois}_${annee}`;
+  const legRaw = localStorage.getItem(legacyKey);
+  if (legRaw) {
+    try {
+      const parsed = JSON.parse(legRaw);
+      const parsedSlug = slugifyWorker(parsed.nom, parsed.prenom);
+      const curSlug = slugifyWorker(nom, prenom);
+      if (!parsedSlug || !curSlug || parsedSlug === curSlug) {
+        return legacyKey;
+      }
+    } catch (e) {}
+  }
+
+  return specificKey;
 }
 
 function isChauffeur(chauffeurVal, nom, prenom) {
@@ -561,29 +642,31 @@ function exportGlobalBackup() {
   const filename = `sauvegarde_globale_heures_${new Date().toISOString().slice(0, 10)}.json`;
   const url = URL.createObjectURL(blob);
   const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+  document.body.appendChild(a);
   a.click();
+  document.body.removeChild(a);
   URL.revokeObjectURL(url);
   showToast("Sauvegarde globale exportée !", "success");
 }
 
-function importGlobalBackup(jsonData) {
+async function importGlobalBackup(jsonData) {
   if (!jsonData || !jsonData.feuilles) {
     throw new Error("Format de sauvegarde globale invalide.");
   }
 
   if (jsonData.config && Object.keys(jsonData.config).length > 0) {
     localStorage.setItem("heures_config", JSON.stringify(jsonData.config));
-    cloudSaveConfig(jsonData.config);
+    await cloudSaveConfig(jsonData.config);
   }
 
   let count = 0;
-  Object.entries(jsonData.feuilles).forEach(([key, val]) => {
+  for (const [key, val] of Object.entries(jsonData.feuilles)) {
     if (key.startsWith("heures_v2_")) {
       localStorage.setItem(key, JSON.stringify(val));
-      cloudSaveFeuille(key, val);
+      await cloudSaveFeuille(key, val);
       count++;
     }
-  });
+  }
 
   return count;
 }

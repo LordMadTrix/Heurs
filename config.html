@@ -628,6 +628,7 @@
       const inp = document.getElementById("new-plaque");
       const val = inp.value.trim().toUpperCase();
       if (!val) return;
+      if (!Array.isArray(cfg.plaques)) cfg.plaques = [];
       if (!cfg.plaques.includes(val)) {
         cfg.plaques.push(val);
         renderTags("plaques-list", cfg.plaques, "purple", supprimerPlaque);
@@ -637,6 +638,7 @@
     }
 
     function supprimerPlaque(i) {
+      if (!Array.isArray(cfg.plaques)) cfg.plaques = [];
       cfg.plaques.splice(i, 1);
       renderTags("plaques-list", cfg.plaques, "purple", supprimerPlaque);
     }
@@ -645,6 +647,7 @@
       const inp = document.getElementById("new-chantier");
       const val = inp.value.trim();
       if (!val) return;
+      if (!Array.isArray(cfg.chantiers)) cfg.chantiers = [];
       if (!cfg.chantiers.includes(val)) {
         cfg.chantiers.push(val);
         renderTags("chantiers-list", cfg.chantiers, "green", supprimerChantier);
@@ -654,6 +657,7 @@
     }
 
     function supprimerChantier(i) {
+      if (!Array.isArray(cfg.chantiers)) cfg.chantiers = [];
       cfg.chantiers.splice(i, 1);
       renderTags("chantiers-list", cfg.chantiers, "green", supprimerChantier);
     }
@@ -705,7 +709,10 @@
         href: URL.createObjectURL(blob),
         download: "config.json"
       });
+      document.body.appendChild(a);
       a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(a.href);
       showToast("Fichier config.json exporté !", "success");
     }
 

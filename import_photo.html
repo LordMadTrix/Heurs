@@ -331,12 +331,14 @@
     <!-- Étape 3 : Analyse -->
     <div class="card" id="analyzeCard" style="display:none">
       <h2>Étape 3 — Reconnaissance IA</h2>
-      <div style="display:flex; gap:10px; align-items:center; margin-bottom:12px;">
+      <div style="display:flex; gap:10px; align-items:center; margin-bottom:12px; flex-wrap:wrap;">
         <label for="modelSelect" style="font-size:12px; font-weight:600; color:var(--text-muted);">Modèle Gemini :</label>
         <select id="modelSelect" style="height:34px; border:1px solid var(--border); border-radius:6px; padding:0 8px; font-family:inherit; font-size:12px;">
           <option value="gemini-2.5-flash" selected>Gemini 2.5 Flash (Recommandé - Ultra rapide & précis)</option>
+          <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
           <option value="gemini-1.5-flash">Gemini 1.5 Flash (Fallback)</option>
         </select>
+      </div>
       <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:8px;">
         <button class="btn primary lg" id="analyzeBtn" onclick="analyserDocument()" style="flex:1; min-width:220px;">
           🤖 Analyser avec l'IA Gemini
@@ -521,15 +523,22 @@
         const data = {};
 
         // 1. Ouvrier (Nom & Prénom)
-        const nomMatch = fullText.match(/(?:nom\s*:?|ouvrier\s*:?)\s*([A-Za-zÀ-ÿ\-]+)/i);
-        if (nomMatch) data.nom = nomMatch[1].trim();
+        const ouvrierMatch = fullText.match(/ouvrier\s*:\s*([A-Za-zÀ-ÿ\-]+)\s+([A-Za-zÀ-ÿ\-]+)/i);
+        if (ouvrierMatch) {
+          data.nom = ouvrierMatch[1].trim();
+          data.prenom = ouvrierMatch[2].trim();
+        } else {
+          const nomMatch = fullText.match(/(?:nom\s*:?)\s*([A-Za-zÀ-ÿ\-]+)/i);
+          if (nomMatch) data.nom = nomMatch[1].trim();
+          const prenomMatch = fullText.match(/(?:prénom\s*:?|prenom\s*:?)\s*([A-Za-zÀ-ÿ\-]+)/i);
+          if (prenomMatch) data.prenom = prenomMatch[1].trim();
+        }
 
-        const prenomMatch = fullText.match(/(?:prénom\s*:?|prenom\s*:?)\s*([A-Za-zÀ-ÿ\-]+)/i);
-        if (prenomMatch) data.prenom = prenomMatch[1].trim();
-
-        // 2. Mois & Année
+        // 2. Mois & Année (insensible aux accents et à la casse)
+        const cleanFull = fullText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
         for (let m = 0; m < MOIS_NOMS.length; m++) {
-          if (new RegExp(`\\b${MOIS_NOMS[m]}\\b`, "i").test(fullText)) {
+          const cleanMois = MOIS_NOMS[m].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+          if (new RegExp(`\\b${cleanMois}\\b`, "i").test(cleanFull)) {
             data.selectMois = m;
             break;
           }
@@ -553,6 +562,14 @@
               // Détecter les kilomètres
               const kmMatch = line.match(/(\d+(?:[.,]\d+)?)\s*(?:km|kms)/i);
               if (kmMatch) data[`kms_${j}`] = kmMatch[1].replace(",", ".");
+
+              // Détecter les absences
+              const lineLower = line.toLowerCase();
+              if (lineLower.includes("férié") || lineLower.includes("ferie")) data[`type_${j}`] = "ferie";
+              else if (lineLower.includes("congé") || lineLower.includes("conge")) data[`type_${j}`] = "conge";
+              else if (lineLower.includes("maladie")) data[`type_${j}`] = "maladie";
+              else if (lineLower.includes("intempérie") || lineLower.includes("intemperie")) data[`type_${j}`] = "intemperies";
+              else if (lineLower.includes("rcr") || lineLower.includes("repos")) data[`type_${j}`] = "rcr";
             }
           }
         }
@@ -669,12 +686,14 @@ Format JSON attendu :
   "chantier_1": "Description", "localite_1": "Ville", "kms_1": "10",
   "plaque_1": "1-ABC-123", "debut_1": "07:00", "fin_1": "16:00",
   "aent_1": "00:00", "total_1": "08:30", "chauffeur_1": "Nom",
+  "type_1": "travail",
   ... (pour chaque jour présent dans la feuille)
 }
 
 Règles de parsing strictes :
 - selectMois : entier de 0 à 11 (0=Janvier, 1=Février, 2=Mars, 3=Avril, 4=Mai, 5=Juin, 6=Juillet, 7=Août, 8=Septembre, 9=Octobre, 10=Novembre, 11=Décembre)
 - annee : chaîne "YYYY" (ex: "2026")
+- type_J : type de journée ("travail", "ferie", "conge", "maladie", "intemperies", "rcr") si absence ou mention spécifique, sinon "travail"
 - Heures au format strict "HH:MM" (ex: "07:00", "16:30")
 - kms : nombre décimal simple (ex: "12.5")
 - N'utilise aucun guillemet double à l'intérieur des valeurs texte.
@@ -736,7 +755,19 @@ Règles de parsing strictes :
       if (!text) throw new Error("Aucune donnée textuelle reçue de l'IA.");
 
       let cleaned = text.trim();
-      cleaned = cleaned.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+
+      // Extraire le bloc ```json ... ``` s'il est entouré de texte
+      const mdMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+      if (mdMatch) {
+        cleaned = mdMatch[1].trim();
+      } else {
+        // Extraire tout ce qui se trouve entre le premier { et le dernier }
+        const firstBrace = cleaned.indexOf("{");
+        const lastBrace = cleaned.lastIndexOf("}");
+        if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
+          cleaned = cleaned.substring(firstBrace, lastBrace + 1).trim();
+        }
+      }
 
       // Tentative 1 : Parse direct
       try {
@@ -789,7 +820,7 @@ Règles de parsing strictes :
 
       const joursDetectes = [];
       for (let j = 1; j <= 31; j++) {
-        if (data[`debut_${j}`] || data[`chantier_${j}`] || data[`kms_${j}`]) {
+        if (data[`debut_${j}`] || data[`chantier_${j}`] || data[`kms_${j}`] || (data[`type_${j}`] && data[`type_${j}`] !== "travail")) {
           joursDetectes.push(j);
         }
       }
@@ -820,7 +851,9 @@ Règles de parsing strictes :
 
       const mois = String(extractedData.selectMois ?? new Date().getMonth());
       const annee = String(extractedData.annee ?? new Date().getFullYear());
-      const key = getStorageKey(mois, annee);
+      const nom = (extractedData.nom || "").trim();
+      const prenom = (extractedData.prenom || "").trim();
+      const key = getActiveStorageKey(mois, annee, nom, prenom);
 
       // Fusionner avec les éventuelles données existantes
       let merged = {};
@@ -833,7 +866,14 @@ Règles de parsing strictes :
 
       localStorage.setItem(key, JSON.stringify(merged));
       cloudSaveFeuille(key, merged);
-      localStorage.setItem("heures_nav", JSON.stringify({ mois, annee }));
+
+      const nav = { mois, annee, key };
+      if (nom) nav.nom = nom;
+      if (prenom) nav.prenom = prenom;
+      localStorage.setItem("heures_nav", JSON.stringify(nav));
+      if (nom || prenom) {
+        localStorage.setItem("heures_active_ouvrier", `${nom}|${prenom}`);
+      }
 
       showToast("Données injectées et synchronisées avec succès !", "success");
       setTimeout(() => {

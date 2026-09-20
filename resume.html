@@ -209,8 +209,13 @@
 
     @media print {
       .no-print { display: none !important; }
-      body { background: white !important; padding: 0; }
-      .container { box-shadow: none; border: none; max-width: 100%; padding: 0; margin: 0; }
+      body { background: #ffffff !important; color: #0f172a !important; padding: 0; }
+      .container { box-shadow: none !important; border: none !important; max-width: 100% !important; padding: 0 !important; margin: 0 !important; background: #ffffff !important; color: #0f172a !important; }
+      .info-grid, .absences-card, .absence-item { background: #f8fafc !important; border-color: #e2e8f0 !important; color: #0f172a !important; }
+      .stat-row { border-color: #e2e8f0 !important; }
+      .stat-label, .info-item label, .absence-item .label, .km-row .km-label { color: #475569 !important; }
+      .stat-value, .info-item span, .absence-item .val, .km-row .km-val { color: #0f172a !important; }
+      .km-section { background: #f0fdf4 !important; border-color: #bbf7d0 !important; }
       .company-logo { display: block !important; }
     }
   </style>
@@ -342,39 +347,113 @@
         ouvrierSel.innerHTML = team.map(o => `<option value="${escapeHTML(o.nom)}|${escapeHTML(o.prenom)}">👷 ${escapeHTML(o.nom)} ${escapeHTML(o.prenom)}</option>`).join("");
       }
 
-      const key = localStorage.getItem("heures_resume_key");
-      if (key && key.startsWith("heures_v2_")) {
-        const parts = key.split("_");
-        curMois = parseInt(parts[2]);
-        curAnnee = parseInt(parts[3]);
+      // Lire la cible de navigation ou de résumé
+      const navTarget = localStorage.getItem("heures_nav");
+      let navKey = null;
+      let targetWorker = localStorage.getItem("heures_active_ouvrier");
+      if (navTarget) {
+        try {
+          const parsed = JSON.parse(navTarget);
+          if (parsed.mois !== undefined) curMois = parseInt(parsed.mois);
+          if (parsed.annee !== undefined) curAnnee = parseInt(parsed.annee);
+          if (parsed.nom || parsed.prenom) {
+            targetWorker = `${parsed.nom || ""}|${parsed.prenom || ""}`;
+          }
+          if (parsed.key) navKey = parsed.key;
+        } catch (e) {}
+      } else {
+        const key = localStorage.getItem("heures_resume_key");
+        if (key && key.startsWith("heures_v2_")) {
+          const parts = key.split("_");
+          curMois = parseInt(parts[2]);
+          curAnnee = parseInt(parts[3]);
+          navKey = key;
+        }
+      }
+
+      if (targetWorker && ouvrierSel) {
+        for (const opt of ouvrierSel.options) {
+          if (opt.value.toLowerCase() === targetWorker.toLowerCase()) {
+            ouvrierSel.value = opt.value;
+            break;
+          }
+        }
       }
 
       document.getElementById("selectMois").value = curMois;
       document.getElementById("annee").value = curAnnee;
 
-      chargerResume();
+      await chargerResume(navKey);
+    }
+
+    function getNomPrenomSelectionne() {
+      const ouvrierSel = document.getElementById("selectOuvrier");
+      if (ouvrierSel && ouvrierSel.style.display !== "none" && ouvrierSel.value) {
+        const [nom, prenom] = ouvrierSel.value.split("|");
+        return { nom: (nom || "").trim(), prenom: (prenom || "").trim() };
+      }
+      const activeWorker = localStorage.getItem("heures_active_ouvrier");
+      if (activeWorker) {
+        const [nom, prenom] = activeWorker.split("|");
+        return { nom: (nom || "").trim(), prenom: (prenom || "").trim() };
+      }
+      return {
+        nom: (_config.nom_ouvrier_defaut || "").trim(),
+        prenom: (_config.prenom_ouvrier_defaut || "").trim()
+      };
     }
 
     function changerOuvrierResume() {
+      const ouvrierSel = document.getElementById("selectOuvrier");
+      if (ouvrierSel && ouvrierSel.value) {
+        localStorage.setItem("heures_active_ouvrier", ouvrierSel.value);
+      }
       chargerResume();
     }
 
     function changerPeriode() {
       curMois = parseInt(document.getElementById("selectMois").value);
       curAnnee = parseInt(document.getElementById("annee").value);
-      const key = getStorageKey(curMois, curAnnee);
+      const { nom, prenom } = getNomPrenomSelectionne();
+      const key = getActiveStorageKey(curMois, curAnnee, nom, prenom);
       localStorage.setItem("heures_resume_key", key);
-      chargerResume();
+      chargerResume(key);
     }
 
     function editerFeuille() {
-      localStorage.setItem("heures_nav", JSON.stringify({ mois: String(curMois), annee: String(curAnnee) }));
+      const { nom, prenom } = getNomPrenomSelectionne();
+      const key = getActiveStorageKey(curMois, curAnnee, nom, prenom);
+      localStorage.setItem("heures_nav", JSON.stringify({
+        mois: String(curMois),
+        annee: String(curAnnee),
+        nom: nom,
+        prenom: prenom,
+        key: key
+      }));
+      if (nom || prenom) {
+        localStorage.setItem("heures_active_ouvrier", `${nom}|${prenom}`);
+      }
       window.location.href = "index.html";
     }
 
-    function chargerResume() {
-      const key = getStorageKey(curMois, curAnnee);
-      const saved = localStorage.getItem(key);
+    async function chargerResume(specificKey) {
+      const { nom: selNom, prenom: selPrenom } = getNomPrenomSelectionne();
+      const key = specificKey || getActiveStorageKey(curMois, curAnnee, selNom, selPrenom);
+      localStorage.setItem("heures_resume_key", key);
+
+      let saved = localStorage.getItem(key);
+      if (!saved) {
+        const client = getSupabaseClient();
+        if (client) {
+          try {
+            const { data: row, error } = await client.from("feuilles_heures").select("data").eq("key", key).maybeSingle();
+            if (!error && row && row.data) {
+              saved = JSON.stringify(row.data);
+              localStorage.setItem(key, saved);
+            }
+          } catch (e) {}
+        }
+      }
 
       document.getElementById("resPeriode").textContent = `${MOIS_NOMS[curMois]} ${curAnnee}`;
       document.getElementById("resEntreprise").textContent = _config.nom_entreprise || "—";

@@ -604,6 +604,10 @@
   <script>
     let _config = { ...DEFAULT_CONFIG };
     let _activeKey = null;
+    let _currentMois = null;
+    let _currentAnnee = null;
+    let _currentNom = null;
+    let _currentPrenom = null;
 
     /* ===== Initialisation du tableau (31 jours) ===== */
     function buildTableRows() {
@@ -636,7 +640,7 @@
             <td><input name="debut_${j}" type="time" /></td>
             <td><input name="fin_${j}" type="time" /></td>
             <td><input name="aent_${j}" type="time" step="60" title="Temps de trajet / déplacement" /></td>
-            <td><input name="total_${j}" class="total" readonly /></td>
+            <td><input id="total_${j}" name="total_${j}" class="total" readonly /></td>
             <td><input name="chauffeur_${j}" class="chauffeur-input" placeholder="Chauffeur" /></td>
             <td class="col-actions no-print">
               ${j > 1 ? `<button type="button" class="btn secondary sm" onclick="copyPrevious(${j})" title="Copier la ligne ${j - 1}" style="padding: 2px 4px; font-size: 8.5px; line-height: 1;">▼</button>` : ''}
@@ -704,6 +708,8 @@
         };
       } else {
         autreInput.style.display = "none";
+        recalc();
+        autoSave();
       }
     }
 
@@ -857,16 +863,33 @@
         if (!key || el.type === "file") return;
         data[key] = el.type === "checkbox" ? el.checked : el.value;
       });
+      data.selectMois = _currentMois !== null ? String(_currentMois) : (document.getElementById("selectMois")?.value || "0");
+      data.annee = _currentAnnee !== null ? String(_currentAnnee) : (document.getElementById("annee")?.value || String(new Date().getFullYear()));
+      data.nom = _currentNom !== null ? _currentNom : (document.getElementById("nom")?.value || "");
+      data.prenom = _currentPrenom !== null ? _currentPrenom : (document.getElementById("prenom")?.value || "");
       return data;
     }
 
-    function restoreFormData(data) {
+    function restoreFormData(data, preservePeriodAndWorker = false) {
       if (!data) return;
 
-      if (data.nom !== undefined) document.getElementById("nom").value = data.nom;
-      if (data.prenom !== undefined) document.getElementById("prenom").value = data.prenom;
-      if (data.selectMois !== undefined) document.getElementById("selectMois").value = data.selectMois;
-      if (data.annee !== undefined) document.getElementById("annee").value = data.annee;
+      if (!preservePeriodAndWorker) {
+        if (data.nom !== undefined) document.getElementById("nom").value = data.nom;
+        if (data.prenom !== undefined) document.getElementById("prenom").value = data.prenom;
+        if (data.selectMois !== undefined) document.getElementById("selectMois").value = data.selectMois;
+        if (data.annee !== undefined) document.getElementById("annee").value = data.annee;
+
+        const selectOuvrier = document.getElementById("selectOuvrier");
+        if (selectOuvrier && (data.nom || data.prenom)) {
+          const cur = `${(data.nom || "").trim()}|${(data.prenom || "").trim()}`.toLowerCase();
+          for (const opt of selectOuvrier.options) {
+            if (opt.value.toLowerCase() === cur) {
+              selectOuvrier.value = opt.value;
+              break;
+            }
+          }
+        }
+      }
 
       Object.entries(data).forEach(([key, val]) => {
         if (["nom", "prenom", "selectMois", "annee"].includes(key)) return;
@@ -887,23 +910,52 @@
       });
 
       updateDateStructure();
+      recalc();
     }
 
     function clearDailyData() {
       document.querySelectorAll("#heures tbody tr").forEach(tr => {
         tr.classList.remove("row-weekend", "has-hours", "row-ferie", "row-conge", "row-maladie", "row-intemperies", "row-rcr");
         tr.querySelectorAll("input").forEach(el => {
-          if (!el.readOnly) el.value = "";
+          el.value = "";
         });
         tr.querySelectorAll("select").forEach(el => {
-          if (el.name.startsWith("type_")) {
+          if (el.name && el.name.startsWith("type_")) {
             el.value = "travail";
             delete el.dataset.manual;
           } else {
             el.value = "";
           }
         });
-        tr.querySelectorAll(".plaque-autre").forEach(el => { el.style.display = "none"; });
+        tr.querySelectorAll(".plaque-autre").forEach(el => {
+          el.style.display = "none";
+          el.value = "";
+        });
+      });
+
+      const totalMoisEl = document.getElementById("totalMois");
+      if (totalMoisEl) totalMoisEl.value = "00:00";
+
+      const heuresSupEl = document.getElementById("heuresSup");
+      if (heuresSupEl) heuresSupEl.value = "00:00";
+
+      const fraisKmEl = document.getElementById("fraisKm");
+      if (fraisKmEl) fraisKmEl.value = "";
+
+      const fraisKmRow = document.getElementById("fraisKmRow");
+      if (fraisKmRow) fraisKmRow.style.display = "none";
+
+      const pillMap = {
+        pillTravail: "🔨 Travail : 0 j",
+        pillFerie: "🇧🇪 Férié : 0 j",
+        pillConge: "🏖️ Congé : 0 j",
+        pillMaladie: "🏥 Maladie : 0 j",
+        pillIntemperies: "🌧️ Intempéries : 0 j",
+        pillRCR: "🛋️ RCR : 0 j"
+      };
+      Object.entries(pillMap).forEach(([id, text]) => {
+        const el = document.getElementById(id);
+        if (el) el.innerHTML = text.replace(/(\d+\s*j)/, "<strong>$1</strong>");
       });
     }
 
@@ -915,48 +967,100 @@
       }
     }
 
-    function switchMonth() {
-      if (_activeKey) {
-        const data = collectFormData();
-        const hasData = Object.keys(data).some(k => (k.startsWith("debut_") || k.startsWith("chantier_") || k.startsWith("kms_")) && data[k]);
+    async function switchMonth(isWorkerChange = false) {
+      // 1. Sauvegarder la feuille sortante si elle avait des données
+      if (_activeKey && !isWorkerChange) {
+        const currentData = collectFormData();
+        if (_currentMois !== null) currentData.selectMois = String(_currentMois);
+        if (_currentAnnee !== null) currentData.annee = String(_currentAnnee);
+        if (_currentNom !== null) currentData.nom = _currentNom;
+        if (_currentPrenom !== null) currentData.prenom = _currentPrenom;
+
+        const hasData = Object.keys(currentData).some(k => 
+          ((k.startsWith("debut_") || k.startsWith("fin_") || k.startsWith("chantier_") || k.startsWith("kms_") || k.startsWith("localite_")) && currentData[k]) ||
+          (k.startsWith("type_") && currentData[k] !== "travail")
+        );
         if (hasData) {
-          localStorage.setItem(_activeKey, JSON.stringify(data));
-          cloudSaveFeuille(_activeKey, data);
+          localStorage.setItem(_activeKey, JSON.stringify(currentData));
+          cloudSaveFeuille(_activeKey, currentData);
         }
       }
 
-      const mois = document.getElementById("selectMois").value;
-      const annee = document.getElementById("annee").value;
-      localStorage.setItem("heures_active_periode", JSON.stringify({ mois, annee }));
+      // 2. Déterminer la nouvelle période et le nouvel ouvrier cibles
+      const targetMois = document.getElementById("selectMois").value;
+      const targetAnnee = document.getElementById("annee").value;
+      const targetNom = (document.getElementById("nom").value || "").trim();
+      const targetPrenom = (document.getElementById("prenom").value || "").trim();
 
-      _activeKey = getStorageKey(mois, annee);
+      _currentMois = targetMois;
+      _currentAnnee = targetAnnee;
+      _currentNom = targetNom;
+      _currentPrenom = targetPrenom;
 
-      const nom = document.getElementById("nom").value;
-      const prenom = document.getElementById("prenom").value;
+      localStorage.setItem("heures_active_periode", JSON.stringify({ mois: targetMois, annee: targetAnnee }));
+      if (targetNom || targetPrenom) {
+        localStorage.setItem("heures_active_ouvrier", `${targetNom}|${targetPrenom}`);
+      }
 
+      // 3. Déterminer la nouvelle clé de stockage
+      _activeKey = getActiveStorageKey(targetMois, targetAnnee, targetNom, targetPrenom);
+
+      // 4. Nettoyer complètement le formulaire pour la nouvelle période
       clearDailyData();
-      const saved = localStorage.getItem(_activeKey);
+      updateDateStructure();
+
+      // 5. Tenter de charger les données locales
+      let saved = localStorage.getItem(_activeKey);
+      if (!saved) {
+        const legacyKey = `heures_v2_${targetMois}_${targetAnnee}`;
+        const legRaw = localStorage.getItem(legacyKey);
+        if (legRaw) {
+          try {
+            const parsed = JSON.parse(legRaw);
+            const parsedSlug = slugifyWorker(parsed.nom, parsed.prenom);
+            const curSlug = slugifyWorker(targetNom, targetPrenom);
+            if (!parsedSlug || !curSlug || parsedSlug === curSlug) {
+              saved = legRaw;
+              _activeKey = legacyKey;
+            }
+          } catch (e) {}
+        }
+      }
+
       if (saved) {
         try {
-          restoreFormData(JSON.parse(saved));
+          restoreFormData(JSON.parse(saved), true);
         } catch (e) {}
       } else {
-        document.getElementById("nom").value = nom;
-        document.getElementById("prenom").value = prenom;
-        updateDateStructure();
+        // 6. Si absent en local, récupérer directement depuis Supabase
+        const client = getSupabaseClient();
+        if (client && _activeKey) {
+          try {
+            const { data: row, error } = await client.from("feuilles_heures").select("data").eq("key", _activeKey).maybeSingle();
+            if (!error && row && row.data) {
+              localStorage.setItem(_activeKey, JSON.stringify(row.data));
+              restoreFormData(row.data, true);
+            }
+          } catch (e) {}
+        }
       }
+
+      recalc();
     }
 
     /* ===== Actions ===== */
     function ouvrirResume() {
       autoSave();
+      const formData = collectFormData();
       if (_activeKey) {
-        cloudSaveFeuille(_activeKey, collectFormData());
+        cloudSaveFeuille(_activeKey, formData);
       }
-      localStorage.setItem("heures_resume_key", _activeKey || getStorageKey(
-        document.getElementById("selectMois").value,
-        document.getElementById("annee").value
-      ));
+      const mois = document.getElementById("selectMois").value;
+      const annee = document.getElementById("annee").value;
+      const nom = document.getElementById("nom").value;
+      const prenom = document.getElementById("prenom").value;
+      localStorage.setItem("heures_resume_key", _activeKey || getActiveStorageKey(mois, annee, nom, prenom));
+      localStorage.setItem("heures_nav", JSON.stringify({ key: _activeKey, mois, annee, nom, prenom }));
       window.location.href = "resume.html";
     }
 
@@ -985,6 +1089,10 @@
 
     /* ===== Export PDF Direct (1 Page Blanche Impeccable) ===== */
     async function telechargerPDFDirect() {
+      if (typeof html2pdf === "undefined") {
+        window.print();
+        return;
+      }
       showToast("Génération du PDF sur 1 page…", "info", 2000);
 
       const nom = document.getElementById("nom").value.trim() || _config.nom_ouvrier_defaut || "Ouvrier";
@@ -1005,11 +1113,15 @@
         const chantier = document.querySelector(`[name="chantier_${j}"]`)?.value || "";
         const localite = document.querySelector(`[name="localite_${j}"]`)?.value || "";
         const kms = document.querySelector(`[name="kms_${j}"]`)?.value || "";
-        const plaque = document.querySelector(`select[name="plaque_${j}"]`)?.value || "";
+        const plaqueSelect = document.querySelector(`select[name="plaque_${j}"]`);
+        let plaque = plaqueSelect?.value || "";
+        if (plaque === "autre") {
+          plaque = document.querySelector(`[name="plaque_autre_${j}"]`)?.value || "";
+        }
         const debut = document.querySelector(`[name="debut_${j}"]`)?.value || "";
         const fin = document.querySelector(`[name="fin_${j}"]`)?.value || "";
         const aent = document.querySelector(`[name="aent_${j}"]`)?.value || "";
-        const total = document.getElementById(`total_${j}`)?.value || "";
+        const total = document.getElementById(`total_${j}`)?.value || document.querySelector(`[name="total_${j}"]`)?.value || "";
         const chauff = document.querySelector(`[name="chauffeur_${j}"]`)?.value || "";
 
         const dateObj = new Date(annee, moisIdx, j);
@@ -1027,7 +1139,7 @@
         else if (type === "rcr") { bg = "#ecfdf5"; }
         else if (isWeekend) { bg = "#f8fafc"; labelColor = "#64748b"; }
 
-        const typeLabel = TYPE_OPTIONS[type]?.code || (ferieName ? "FER" : "T");
+        const typeLabel = (typeof ABSENCE_TYPES !== "undefined" && ABSENCE_TYPES[type]?.code) || TYPE_OPTIONS[type]?.code || (ferieName ? "FER" : "T");
 
         rowsHtml += `
           <tr style="background:${bg}; height:17px;">
@@ -1124,6 +1236,11 @@
       const wrapper = document.createElement("div");
       wrapper.innerHTML = pdfHtml;
       const pdfEl = wrapper.firstElementChild;
+      pdfEl.style.position = "fixed";
+      pdfEl.style.left = "-9999px";
+      pdfEl.style.top = "0";
+      pdfEl.style.width = "720px";
+      document.body.appendChild(pdfEl);
 
       const opt = {
         margin: [4, 4, 4, 4],
@@ -1137,8 +1254,12 @@
         await html2pdf().set(opt).from(pdfEl).save();
         showToast("✅ PDF 1 page téléchargé avec succès !", "success");
       } catch (err) {
-        console.error("Erreur export PDF:", err);
+        console.error("Erreur export PDF direct:", err);
         window.print();
+      } finally {
+        if (pdfEl && pdfEl.parentNode) {
+          pdfEl.parentNode.removeChild(pdfEl);
+        }
       }
     }
 
@@ -1176,15 +1297,17 @@
       }
     }
 
-    function surChangementOuvrier() {
+    async function surChangementOuvrier() {
       const select = document.getElementById("selectOuvrier");
       if (!select || !select.value) return;
 
       const [nom, prenom] = select.value.split("|");
       document.getElementById("nom").value = nom || "";
       document.getElementById("prenom").value = prenom || "";
-      switchMonth();
-      showToast(`Profil actif : ${nom} ${prenom}`, "info", 2000);
+      localStorage.setItem("heures_active_ouvrier", select.value);
+
+      await switchMonth(true);
+      showToast(`Profil actif : ${nom} ${prenom}`, "info", 1500);
     }
 
     function importerJSON(event) {
@@ -1198,9 +1321,11 @@
           if (data.selectMois !== undefined) document.getElementById("selectMois").value = data.selectMois;
           if (data.annee !== undefined) document.getElementById("annee").value = data.annee;
 
-          _activeKey = getStorageKey(
+          _activeKey = getActiveStorageKey(
             document.getElementById("selectMois").value,
-            document.getElementById("annee").value
+            document.getElementById("annee").value,
+            data.nom,
+            data.prenom
           );
 
           restoreFormData(data);
@@ -1258,7 +1383,10 @@
         href: URL.createObjectURL(blob),
         download: `heures_${nom}_${prenom}_${mois}_${annee}.csv`.replace(/\s+/g, "_")
       });
+      document.body.appendChild(link);
       link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(link.href);
       showToast("Fichier CSV exporté !", "success");
     }
 
@@ -1335,21 +1463,31 @@
         }
         sel.value = mois;
         anneeEl.value = annee;
-        switchMonth();
+        switchMonth(false);
       }
     });
 
-    document.addEventListener("input", e => {
-      if (e.target.closest("#heures") || ["nom", "prenom", "annee"].includes(e.target.id)) {
+    document.getElementById("formHeures").addEventListener("input", e => {
+      if (["selectOuvrier", "selectMois", "annee"].includes(e.target.id)) return;
+      if (e.target.matches("input, select, textarea")) {
         if (["nom", "prenom"].includes(e.target.id)) updateChauffeursDefault();
         recalc();
         autoSave();
       }
     });
 
-    document.getElementById("selectMois").addEventListener("change", switchMonth);
+    document.getElementById("formHeures").addEventListener("change", e => {
+      if (["selectOuvrier", "selectMois", "annee"].includes(e.target.id)) return;
+      if (e.target.matches("select, input[type='checkbox'], input[type='radio']")) {
+        if (["nom", "prenom"].includes(e.target.id)) updateChauffeursDefault();
+        recalc();
+        autoSave();
+      }
+    });
+
+    document.getElementById("selectMois").addEventListener("change", () => switchMonth(false));
     document.getElementById("annee").addEventListener("input", updateDateStructure);
-    document.getElementById("annee").addEventListener("change", switchMonth);
+    document.getElementById("annee").addEventListener("change", () => switchMonth(false));
 
     window.addEventListener("DOMContentLoaded", async () => {
       initNavBar("index");
@@ -1384,22 +1522,48 @@
         datalist.innerHTML = _config.chantiers.map(c => `<option value="${escapeHTML(c)}"></option>`).join("");
       }
 
-      // 1. Résolution intelligente du mois et de l'année à afficher
-      let targetMois = null;
-      let targetAnnee = null;
+      // 1. Résolution de l'ouvrier cible
+      let targetNom = "";
+      let targetPrenom = "";
+      let explicitKey = null;
 
       // A. Navigation explicite (depuis Historique, Résumé ou Import IA)
+      let targetMois = null;
+      let targetAnnee = null;
       const navTarget = localStorage.getItem("heures_nav");
       if (navTarget) {
         try {
           const parsed = JSON.parse(navTarget);
           if (parsed.mois !== undefined) targetMois = String(parsed.mois);
           if (parsed.annee !== undefined) targetAnnee = String(parsed.annee);
+          if (parsed.nom !== undefined) targetNom = parsed.nom;
+          if (parsed.prenom !== undefined) targetPrenom = parsed.prenom;
+          if (parsed.key) explicitKey = parsed.key;
         } catch (e) {}
         localStorage.removeItem("heures_nav");
       }
 
-      // B. Dernière période active consultée
+      // B. Ouvrier mémorisé ou défaut config
+      if (!targetNom && !targetPrenom) {
+        const savedWorker = localStorage.getItem("heures_active_ouvrier");
+        if (savedWorker) {
+          const [sNom, sPrenom] = savedWorker.split("|");
+          targetNom = sNom || "";
+          targetPrenom = sPrenom || "";
+        }
+      }
+      if (!targetNom && !targetPrenom) {
+        targetNom = _config.nom_ouvrier_defaut || "";
+        targetPrenom = _config.prenom_ouvrier_defaut || "";
+      }
+
+      if (targetNom) document.getElementById("nom").value = targetNom;
+      if (targetPrenom) document.getElementById("prenom").value = targetPrenom;
+      if (targetNom || targetPrenom) {
+        localStorage.setItem("heures_active_ouvrier", `${targetNom}|${targetPrenom}`);
+      }
+
+      // C. Dernière période active consultée
       if (targetMois === null) {
         const lastPeriod = localStorage.getItem("heures_active_periode");
         if (lastPeriod) {
@@ -1411,53 +1575,57 @@
         }
       }
 
-      // C. Si aucune période mémorisée, trouver la feuille la plus récente enregistrée
+      // D. Si aucune période mémorisée, trouver la feuille la plus récente enregistrée pour cet ouvrier (ou générale)
       if (targetMois === null) {
         let latestTime = -1;
+        const targetSlug = slugifyWorker(targetNom, targetPrenom);
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
           if (k && k.startsWith("heures_v2_")) {
             const parts = k.split("_");
             const m = parseInt(parts[2]);
             const y = parseInt(parts[3]);
+            const kSlug = parts[4] || "";
             if (!isNaN(m) && !isNaN(y)) {
-              const timeVal = y * 12 + m;
-              if (timeVal > latestTime) {
-                latestTime = timeVal;
-                targetMois = String(m);
-                targetAnnee = String(y);
+              if (!targetSlug || !kSlug || kSlug === targetSlug) {
+                const timeVal = y * 12 + m;
+                if (timeVal > latestTime) {
+                  latestTime = timeVal;
+                  targetMois = String(m);
+                  targetAnnee = String(y);
+                }
               }
             }
           }
         }
       }
 
-      // D. Fallback sur le mois courant
+      // E. Fallback sur le mois courant
       const now = new Date();
       if (targetMois === null) targetMois = String(now.getMonth());
       if (targetAnnee === null) targetAnnee = String(now.getFullYear());
+
+      _currentMois = targetMois;
+      _currentAnnee = targetAnnee;
+      _currentNom = targetNom;
+      _currentPrenom = targetPrenom;
 
       document.getElementById("selectMois").value = targetMois;
       document.getElementById("annee").value = targetAnnee;
       localStorage.setItem("heures_active_periode", JSON.stringify({ mois: targetMois, annee: targetAnnee }));
 
-      _activeKey = getStorageKey(targetMois, targetAnnee);
+      _activeKey = explicitKey || getActiveStorageKey(targetMois, targetAnnee, targetNom, targetPrenom);
 
       populatePlaques();
 
       const saved = localStorage.getItem(_activeKey);
       if (saved) {
         try {
-          restoreFormData(JSON.parse(saved));
+          restoreFormData(JSON.parse(saved), true);
         } catch (e) {}
       } else {
-        if (_config.nom_ouvrier_defaut && !document.getElementById("nom").value) {
-          document.getElementById("nom").value = _config.nom_ouvrier_defaut;
-        }
-        if (_config.prenom_ouvrier_defaut && !document.getElementById("prenom").value) {
-          document.getElementById("prenom").value = _config.prenom_ouvrier_defaut;
-        }
         updateDateStructure();
+        recalc();
       }
 
       initProfilSelector();
@@ -1469,7 +1637,7 @@
           const { data: row, error } = await client.from("feuilles_heures").select("data").eq("key", _activeKey).maybeSingle();
           if (!error && row && row.data) {
             localStorage.setItem(_activeKey, JSON.stringify(row.data));
-            restoreFormData(row.data);
+            restoreFormData(row.data, true);
           }
         } catch (e) {}
       }
@@ -1482,7 +1650,7 @@
           try {
             const currentTotal = document.getElementById("totalMois")?.value;
             if (!currentTotal || currentTotal === "00:00") {
-              restoreFormData(JSON.parse(saved));
+              restoreFormData(JSON.parse(saved), true);
             }
           } catch (e) {}
         }

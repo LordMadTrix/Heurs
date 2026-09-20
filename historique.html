@@ -304,10 +304,10 @@
     <!-- Filtres -->
     <div class="filter-bar no-print">
       <input type="text" id="searchInput" placeholder="🔍 Rechercher par nom, prénom ou mois…" oninput="renderTable()" />
-      <select id="filterOuvrier" onchange="renderTable()" style="max-width: 200px;">
+      <select id="filterOuvrier" onchange="renderTable(); renderChart();" style="max-width: 200px;">
         <option value="">Tous les ouvriers</option>
       </select>
-      <select id="filterAnnee" onchange="renderTable()">
+      <select id="filterAnnee" onchange="onFilterAnneeChange()">
         <option value="">Toutes les années</option>
       </select>
     </div>
@@ -365,8 +365,19 @@
     }
 
     function chargerFeuille(key) {
+      const entry = allEntries.find(e => e.key === key);
       const parts = key.split("_");
-      localStorage.setItem("heures_nav", JSON.stringify({ mois: parts[2], annee: parts[3] }));
+      const nav = {
+        key: key,
+        mois: parts[2],
+        annee: parts[3],
+        nom: entry ? entry.nom : "",
+        prenom: entry ? entry.prenom : ""
+      };
+      localStorage.setItem("heures_nav", JSON.stringify(nav));
+      if (entry && (entry.nom || entry.prenom)) {
+        localStorage.setItem("heures_active_ouvrier", `${entry.nom}|${entry.prenom}`);
+      }
       window.location.href = "index.html";
     }
 
@@ -453,6 +464,16 @@
         </div>`;
     }
 
+    function onFilterAnneeChange() {
+      const filterSel = document.getElementById("filterAnnee");
+      const chartSel = document.getElementById("chartAnnee");
+      if (filterSel && chartSel && filterSel.value) {
+        chartSel.value = filterSel.value;
+        renderChart();
+      }
+      renderTable();
+    }
+
     function initFilters() {
       const filterSel = document.getElementById("filterAnnee");
       const chartSel = document.getElementById("chartAnnee");
@@ -460,6 +481,17 @@
       const years = new Set();
       const ouvriers = new Set();
       years.add(new Date().getFullYear());
+
+      if (_config.nom_ouvrier_defaut || _config.prenom_ouvrier_defaut) {
+        const dName = `${_config.nom_ouvrier_defaut || ""} ${_config.prenom_ouvrier_defaut || ""}`.trim();
+        if (dName) ouvriers.add(dName);
+      }
+      if (Array.isArray(_config.ouvriers)) {
+        _config.ouvriers.forEach(o => {
+          const name = `${o.nom || ""} ${o.prenom || ""}`.trim();
+          if (name) ouvriers.add(name);
+        });
+      }
 
       allEntries.forEach(e => {
         const y = parseInt(e.annee);
@@ -475,33 +507,46 @@
         sortedYears.map(y => `<option value="${y}">${y}</option>`).join("");
 
       if (ouvrierSel) {
+        const activeWorker = localStorage.getItem("heures_active_ouvrier");
+        let activeName = "";
+        if (activeWorker) {
+          const [aNom, aPrenom] = activeWorker.split("|");
+          activeName = `${aNom || ""} ${aPrenom || ""}`.trim().toLowerCase();
+        }
+
         ouvrierSel.innerHTML = '<option value="">Tous les ouvriers</option>' +
-          sortedOuvriers.map(o => `<option value="${escapeHTML(o.toLowerCase())}">👷 ${escapeHTML(o)}</option>`).join("");
+          sortedOuvriers.map(o => {
+            const isSelected = activeName && activeName === o.toLowerCase();
+            return `<option value="${escapeHTML(o.toLowerCase())}"${isSelected ? " selected" : ""}>👷 ${escapeHTML(o)}</option>`;
+          }).join("");
       }
 
       chartSel.innerHTML = sortedYears.map(y => `<option value="${y}">${y}</option>`).join("");
     }
 
     function renderChart() {
-      const annee = parseInt(document.getElementById("chartAnnee").value);
+      const annee = parseInt(document.getElementById("chartAnnee").value) || new Date().getFullYear();
       const curMois = new Date().getMonth();
       const curAnnee = new Date().getFullYear();
       const container = document.getElementById("chartBars");
+      const ouvrierFilter = (document.getElementById("filterOuvrier")?.value || "").toLowerCase().trim();
 
       const heures = [];
       for (let m = 0; m <= 11; m++) {
-        const key = getStorageKey(m, annee);
-        const data = localStorage.getItem(key);
-        if (data) {
-          try {
-            const parsed = JSON.parse(data);
-            heures.push(parseHM(parsed.totalMois || ""));
-          } catch (e) {
-            heures.push(0);
+        const matching = allEntries.filter(e => {
+          if (parseInt(e.annee) !== annee || e.moisIdx !== m) return false;
+          if (ouvrierFilter) {
+            const full = `${e.nom} ${e.prenom}`.toLowerCase().trim();
+            if (full !== ouvrierFilter) return false;
           }
-        } else {
-          heures.push(0);
-        }
+          return true;
+        });
+
+        let totalH = 0;
+        matching.forEach(e => {
+          totalH += parseHM(e.total || "00:00");
+        });
+        heures.push(totalH);
       }
 
       const maxH = Math.max(...heures, 1);
@@ -524,46 +569,87 @@
     }
 
     function chargerMoisDirect(mois, annee) {
-      const key = getStorageKey(mois, annee);
-      localStorage.setItem("heures_nav", JSON.stringify({ mois: String(mois), annee: String(annee) }));
+      const ouvrierFilter = (document.getElementById("filterOuvrier")?.value || "").toLowerCase().trim();
+      let targetNom = "", targetPrenom = "", specificKey = null;
+
+      const matching = allEntries.find(e => {
+        if (parseInt(e.annee) !== annee || e.moisIdx !== mois) return false;
+        if (ouvrierFilter) {
+          const full = `${e.nom} ${e.prenom}`.toLowerCase().trim();
+          return full === ouvrierFilter;
+        }
+        return true;
+      });
+
+      if (matching) {
+        targetNom = matching.nom;
+        targetPrenom = matching.prenom;
+        specificKey = matching.key;
+      } else if (ouvrierFilter) {
+        const parts = ouvrierFilter.split(" ");
+        targetNom = parts[0] || "";
+        targetPrenom = parts.slice(1).join(" ") || "";
+        specificKey = getActiveStorageKey(mois, annee, targetNom, targetPrenom);
+      } else {
+        specificKey = getActiveStorageKey(mois, annee);
+      }
+
+      const nav = { mois: String(mois), annee: String(annee), key: specificKey };
+      if (targetNom) nav.nom = targetNom;
+      if (targetPrenom) nav.prenom = targetPrenom;
+
+      localStorage.setItem("heures_nav", JSON.stringify(nav));
+      if (targetNom || targetPrenom) {
+        localStorage.setItem("heures_active_ouvrier", `${targetNom}|${targetPrenom}`);
+      }
       window.location.href = "index.html";
     }
 
     function exporterAnneeCSV() {
-      const annee = document.getElementById("chartAnnee").value || new Date().getFullYear();
-      const kmMult = _config.km_aller_retour !== false ? 2 : 1;
+      const annee = parseInt(document.getElementById("chartAnnee").value) || new Date().getFullYear();
+      const ouvrierFilter = (document.getElementById("filterOuvrier")?.value || "").toLowerCase().trim();
       let csv = "Mois;Nom;Prenom;Jours Travailles;Total Heures;Heures Sup;Kilometres (A/R)\n";
 
-      for (let m = 0; m <= 11; m++) {
-        const key = getStorageKey(m, annee);
-        const raw = localStorage.getItem(key);
-        if (raw) {
-          try {
-            const data = JSON.parse(raw);
-            let km = 0, jCount = 0;
-            for (let j = 1; j <= 31; j++) {
-              km += (parseFloat(data[`kms_${j}`] || 0) || 0) * kmMult;
-              if (data[`total_${j}`] && data[`total_${j}`] !== "00:00") jCount++;
-            }
-            csv += [
-              `"${MOIS_NOMS[m]}"`,
-              `"${(data.nom || "").replace(/"/g, '""')}"`,
-              `"${(data.prenom || "").replace(/"/g, '""')}"`,
-              jCount,
-              `"${data.totalMois || "00:00"}"`,
-              `"${data.heuresSup || "00:00"}"`,
-              km.toFixed(1)
-            ].join(";") + "\n";
-          } catch (e) {}
+      const matchingEntries = allEntries.filter(e => {
+        if (parseInt(e.annee) !== annee) return false;
+        if (ouvrierFilter) {
+          const full = `${e.nom} ${e.prenom}`.toLowerCase().trim();
+          if (full !== ouvrierFilter) return false;
         }
+        return true;
+      }).sort((a, b) => a.moisIdx - b.moisIdx);
+
+      if (matchingEntries.length === 0) {
+        showToast(`Aucune donnée à exporter pour l'année ${annee}`, "warning");
+        return;
       }
 
+      matchingEntries.forEach(e => {
+        csv += [
+          `"${MOIS_NOMS[e.moisIdx]}"`,
+          `"${(e.nom || "").replace(/"/g, '""')}"`,
+          `"${(e.prenom || "").replace(/"/g, '""')}"`,
+          e.joursTravailles,
+          `"${e.total || "00:00"}"`,
+          `"${e.sup || "00:00"}"`,
+          e.kmTotal
+        ].join(";") + "\n";
+      });
+
       const blob = new Blob(["\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
+      const filename = ouvrierFilter
+        ? `recapitulatif_annuel_${annee}_${slugifyWorker(ouvrierFilter)}.csv`
+        : `recapitulatif_annuel_${annee}.csv`;
       const link = Object.assign(document.createElement("a"), {
         href: URL.createObjectURL(blob),
-        download: `recapitulatif_annuel_${annee}.csv`
+        download: filename
       });
+      document.body.appendChild(link);
       link.click();
+      setTimeout(() => {
+        document.body.removeChild(link);
+        URL.revokeObjectURL(link.href);
+      }, 200);
       showToast(`Export annuel ${annee} généré !`, "success");
     }
 
