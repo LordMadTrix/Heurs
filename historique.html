@@ -661,10 +661,15 @@
       renderTable();
     }
 
-    window.addEventListener("DOMContentLoaded", () => {
+    function startHistorique() {
       initNavBar("historique");
       initHistory();
-    });
+    }
+    if (document.readyState === "loading") {
+      window.addEventListener("DOMContentLoaded", startHistorique);
+    } else {
+      startHistorique();
+    }
 
     window.addEventListener("heures-synced", () => {
       initHistory();

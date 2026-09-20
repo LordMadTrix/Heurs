@@ -370,14 +370,20 @@
     let extractedData = null;
     let saveTimer = null;
 
-    window.addEventListener("DOMContentLoaded", async () => {
+    async function initImportPhoto() {
       initNavBar("import_photo");
       const cfg = await loadConfig();
       const savedKey = cfg.gemini_api_key || localStorage.getItem("gemini_api_key");
       if (savedKey) {
         document.getElementById("apiKey").value = savedKey;
       }
-    });
+    }
+
+    if (document.readyState === "loading") {
+      window.addEventListener("DOMContentLoaded", initImportPhoto);
+    } else {
+      initImportPhoto();
+    }
 
     function togglePasswordVis() {
       const inp = document.getElementById("apiKey");

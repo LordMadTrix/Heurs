@@ -543,7 +543,11 @@
       }
     }
 
-    window.addEventListener("DOMContentLoaded", initialiser);
+    if (document.readyState === "loading") {
+      window.addEventListener("DOMContentLoaded", initialiser);
+    } else {
+      initialiser();
+    }
   </script>
 </body>
 

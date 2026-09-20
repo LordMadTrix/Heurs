@@ -1467,18 +1467,18 @@
       }
     });
 
-    document.getElementById("formHeures").addEventListener("input", e => {
+    document.addEventListener("input", e => {
       if (["selectOuvrier", "selectMois", "annee"].includes(e.target.id)) return;
-      if (e.target.matches("input, select, textarea")) {
+      if (e.target.closest("#heures") || ["nom", "prenom"].includes(e.target.id)) {
         if (["nom", "prenom"].includes(e.target.id)) updateChauffeursDefault();
         recalc();
         autoSave();
       }
     });
 
-    document.getElementById("formHeures").addEventListener("change", e => {
+    document.addEventListener("change", e => {
       if (["selectOuvrier", "selectMois", "annee"].includes(e.target.id)) return;
-      if (e.target.matches("select, input[type='checkbox'], input[type='radio']")) {
+      if (e.target.closest("#heures") || ["nom", "prenom"].includes(e.target.id)) {
         if (["nom", "prenom"].includes(e.target.id)) updateChauffeursDefault();
         recalc();
         autoSave();
@@ -1489,7 +1489,7 @@
     document.getElementById("annee").addEventListener("input", updateDateStructure);
     document.getElementById("annee").addEventListener("change", () => switchMonth(false));
 
-    window.addEventListener("DOMContentLoaded", async () => {
+    async function initApp() {
       initNavBar("index");
       buildTableRows();
 
@@ -1641,7 +1641,13 @@
           }
         } catch (e) {}
       }
-    });
+    }
+
+    if (document.readyState === "loading") {
+      window.addEventListener("DOMContentLoaded", initApp);
+    } else {
+      initApp();
+    }
 
     window.addEventListener("heures-synced", () => {
       if (_activeKey) {
