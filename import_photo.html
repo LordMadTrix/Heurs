@@ -260,9 +260,89 @@
       line-height: 1.5;
     }
 
+    /* Boutons d'accès direct iPad & Mobile */
+    .quick-upload-buttons {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+
+    .btn-photo-action {
+      flex: 1;
+      min-width: 175px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 12px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+    }
+
+    /* Filtres scanner et lisibilité */
+    .filters-bar {
+      display: flex;
+      gap: 6px;
+      margin: 12px 0 8px;
+      justify-content: center;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .filter-btn {
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-muted);
+      border-radius: 20px;
+      padding: 5px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: var(--transition);
+    }
+    .filter-btn:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+    }
+    .filter-btn.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+      box-shadow: 0 2px 6px var(--primary-glow);
+    }
+
+    /* Tableau de contrôle des jours reconnus */
+    .preview-days-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11px;
+      text-align: center;
+    }
+    .preview-days-table th {
+      background: var(--bg-alt);
+      color: var(--text-muted);
+      font-weight: 700;
+      padding: 7px 4px;
+      border-bottom: 1px solid var(--border);
+      text-transform: uppercase;
+      font-size: 10px;
+      letter-spacing: 0.04em;
+    }
+    .preview-days-table td {
+      padding: 6px 4px;
+      border-bottom: 1px solid var(--border);
+    }
+    .preview-days-table tr:hover {
+      background: var(--row-hover);
+    }
+
     @media (max-width: 500px) {
       .container { padding: 0 12px; }
       h1 { font-size: 18px; }
+      .btn-photo-action { min-width: 100%; }
     }
   </style>
 </head>
@@ -290,24 +370,63 @@
     </div>
 
     <!-- Étape 2 : Photo ou PDF -->
-    <div class="card">
+    <div class="card" id="uploadZoneCard">
       <h2>Étape 2 — Photo, Scan ou Fichier PDF</h2>
+
+      <!-- Boutons directs optimisés iPad Pro -->
+      <div class="quick-upload-buttons">
+        <button type="button" class="btn primary btn-photo-action" onclick="document.getElementById('cameraInput').click()">
+          <span style="font-size: 18px;">📸</span>
+          <span>Prendre une photo (Appareil photo)</span>
+        </button>
+        <button type="button" class="btn secondary btn-photo-action" onclick="document.getElementById('galleryInput').click()">
+          <span style="font-size: 18px;">🖼️</span>
+          <span>Photothèque / Fichiers</span>
+        </button>
+        <button type="button" class="btn secondary btn-photo-action" onclick="document.getElementById('pdfInput').click()">
+          <span style="font-size: 18px;">📄</span>
+          <span>Document PDF</span>
+        </button>
+      </div>
+
+      <!-- Zone glisser-déposer classique -->
       <div class="upload-zone" id="uploadZone"
-        onclick="document.getElementById('photoInput').click()"
+        onclick="document.getElementById('galleryInput').click()"
         ondragover="onDragOver(event)"
         ondragleave="onDragLeave(event)"
         ondrop="onDrop(event)">
         <span class="upload-icon">📄</span>
-        <span class="upload-label">Cliquez pour choisir un fichier ou prendre une photo</span>
-        <span class="upload-sub">Fichier photo (JPG, PNG, WEBP) ou document PDF (.pdf)</span>
+        <span class="upload-label">Ou glissez-déposez votre document ici</span>
+        <span class="upload-sub">Format photo JPG, PNG, WEBP ou document PDF (.pdf)</span>
       </div>
 
-      <div class="preview-wrap" id="previewWrap">
+      <!-- Inputs fichiers réels -->
+      <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display:none" onchange="onFileChange(event)" />
+      <input type="file" id="galleryInput" accept="image/*" style="display:none" onchange="onFileChange(event)" />
+      <input type="file" id="pdfInput" accept="application/pdf,.pdf" style="display:none" onchange="onFileChange(event)" />
+      <input type="file" id="photoInput" accept="image/*,application/pdf,.pdf" style="display:none" onchange="onFileChange(event)" />
+    </div>
+
+    <!-- Prévisualisation & Réglages d'image -->
+    <div class="preview-wrap" id="previewWrap">
+      <div class="card">
+        <h2>Aperçu &amp; Optimisation de la netteté</h2>
+
         <div id="imagePreviewContainer">
-          <img id="preview" alt="Aperçu de la fiche" />
-          <div style="display:flex; gap:8px; margin-top:10px; justify-content:center; flex-wrap:wrap;">
-            <button type="button" class="btn secondary sm" onclick="fairePivoterImage()">🔄 Faire pivoter (90°)</button>
-            <button type="button" class="btn secondary sm" onclick="document.getElementById('photoInput').click()">Changer le fichier</button>
+          <!-- Filtres d'amélioration OCR -->
+          <div class="filters-bar">
+            <span style="font-size:12px; font-weight:700; color:var(--text-muted); margin-right:4px;">Netteté :</span>
+            <button type="button" class="filter-btn active" data-filter="normal" onclick="setFilter('normal')">Original</button>
+            <button type="button" class="filter-btn" data-filter="scan" onclick="setFilter('scan')">🌟 Mode Scanner (N&amp;B net)</button>
+            <button type="button" class="filter-btn" data-filter="contrast" onclick="setFilter('contrast')">⚡ Contraste élevé</button>
+          </div>
+
+          <img id="preview" alt="Aperçu de la fiche d'heures" />
+
+          <div style="display:flex; gap:8px; margin-top:12px; justify-content:center; flex-wrap:wrap;">
+            <button type="button" class="btn secondary sm" onclick="fairePivoterImage(-90)">↺ Pivoter -90°</button>
+            <button type="button" class="btn secondary sm" onclick="fairePivoterImage(90)">🔄 Pivoter +90°</button>
+            <button type="button" class="btn secondary sm" onclick="reinitialiserImage()">❌ Changer de document</button>
           </div>
         </div>
 
@@ -320,28 +439,26 @@
             </div>
           </div>
           <div style="display:flex; gap:8px; margin-top:10px; justify-content:center;">
-            <button type="button" class="btn secondary sm" onclick="document.getElementById('photoInput').click()">Changer le document PDF</button>
+            <button type="button" class="btn secondary sm" onclick="reinitialiserImage()">Changer le document PDF</button>
           </div>
         </div>
       </div>
-
-      <input type="file" id="photoInput" accept="image/*,application/pdf,.pdf" style="display:none" onchange="onFileChange(event)" />
     </div>
 
     <!-- Étape 3 : Analyse -->
     <div class="card" id="analyzeCard" style="display:none">
-      <h2>Étape 3 — Reconnaissance IA</h2>
+      <h2>Étape 3 — Reconnaissance IA Haute Résolution</h2>
       <div style="display:flex; gap:10px; align-items:center; margin-bottom:12px; flex-wrap:wrap;">
-        <label for="modelSelect" style="font-size:12px; font-weight:600; color:var(--text-muted);">Modèle Gemini :</label>
-        <select id="modelSelect" style="height:34px; border:1px solid var(--border); border-radius:6px; padding:0 8px; font-family:inherit; font-size:12px;">
-          <option value="gemini-2.5-flash" selected>Gemini 2.5 Flash (Recommandé - Ultra rapide & précis)</option>
-          <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
-          <option value="gemini-1.5-flash">Gemini 1.5 Flash (Fallback)</option>
+        <label for="modelSelect" style="font-size:12px; font-weight:600; color:var(--text-muted);">Modèle d'IA :</label>
+        <select id="modelSelect" style="height:36px; border:1px solid var(--border); border-radius:6px; padding:0 10px; font-family:inherit; font-size:12px; background:var(--bg-card); color:var(--text-main);">
+          <option value="gemini-2.0-flash" selected>Gemini 2.0 Flash (Recommandé - Ultra rapide &amp; très fort en OCR)</option>
+          <option value="gemini-1.5-pro">Gemini 1.5 Pro (Haute précision - Idéal écriture manuscrite difficile)</option>
+          <option value="gemini-1.5-flash">Gemini 1.5 Flash (Standard)</option>
         </select>
       </div>
       <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:8px;">
         <button class="btn primary lg" id="analyzeBtn" onclick="analyserDocument()" style="flex:1; min-width:220px;">
-          🤖 Analyser avec l'IA Gemini
+          🤖 Analyser la feuille avec l'IA
         </button>
         <button class="btn success lg" id="directPdfBtn" onclick="analyserPDFDirectement()" style="display:none; flex:1; min-width:220px;">
           ⚡ Extraction directe (Sans IA)
@@ -369,6 +486,9 @@
     let imageMime = null;
     let extractedData = null;
     let saveTimer = null;
+    let currentRawImage = null;
+    let currentFilter = "normal";
+    let imageRotation = 0;
 
     async function initImportPhoto() {
       initNavBar("import_photo");
@@ -404,8 +524,6 @@
       }, 600);
     }
 
-    let imageRotation = 0;
-
     /* ===== Gestion des Fichiers (Images & PDF) ===== */
     function onFileChange(event) {
       const file = event.target.files?.[0];
@@ -431,6 +549,7 @@
 
       if (isPdf) {
         // Traitement Document PDF
+        currentRawImage = null;
         const reader = new FileReader();
         reader.onload = async (e) => {
           const [header, b64] = e.target.result.split(",");
@@ -447,7 +566,7 @@
           document.getElementById("imagePreviewContainer").style.display = "none";
           document.getElementById("pdfPreviewContainer").style.display = "block";
           document.getElementById("previewWrap").style.display = "block";
-          document.getElementById("uploadZone").style.display = "none";
+          document.getElementById("uploadZoneCard").style.display = "none";
           document.getElementById("analyzeCard").style.display = "block";
           document.getElementById("resultsCard").style.display = "none";
           document.getElementById("directPdfBtn").style.display = "inline-flex";
@@ -456,23 +575,150 @@
         };
         reader.readAsDataURL(file);
       } else {
-        // Traitement Image / Photo / Scan
+        // Traitement Image / Photo / Scan (JPG, PNG, HEIC)
         pdfArrayBuffer = null;
         imageRotation = 0;
+        currentFilter = "normal";
+        updateFilterButtons();
+
         const reader = new FileReader();
         reader.onload = (e) => {
           const rawImg = new Image();
           rawImg.onload = () => {
+            currentRawImage = rawImg;
             document.getElementById("imagePreviewContainer").style.display = "block";
             document.getElementById("pdfPreviewContainer").style.display = "none";
             document.getElementById("directPdfBtn").style.display = "none";
-            traiterEtAfficherImage(rawImg);
+            traiterEtAfficherImage();
             document.getElementById("analyzeBtn").innerHTML = "🤖 Analyser la photo avec l'IA";
+          };
+          rawImg.onerror = () => {
+            showToast("Impossible d'afficher cette image. Essayez un format JPG ou PNG.", "error");
           };
           rawImg.src = e.target.result;
         };
+        reader.onerror = () => {
+          showToast("Erreur lors de la lecture du fichier photo.", "error");
+        };
         reader.readAsDataURL(file);
       }
+    }
+
+    function reinitialiserImage() {
+      currentRawImage = null;
+      imageBase64 = null;
+      imageMime = null;
+      pdfArrayBuffer = null;
+      document.getElementById("previewWrap").style.display = "none";
+      document.getElementById("uploadZoneCard").style.display = "block";
+      document.getElementById("analyzeCard").style.display = "none";
+      document.getElementById("resultsCard").style.display = "none";
+      document.getElementById("cameraInput").value = "";
+      document.getElementById("galleryInput").value = "";
+      document.getElementById("pdfInput").value = "";
+      document.getElementById("photoInput").value = "";
+    }
+
+    function fairePivoterImage(deg = 90) {
+      imageRotation = (imageRotation + deg) % 360;
+      if (imageRotation < 0) imageRotation += 360;
+      traiterEtAfficherImage();
+    }
+
+    function setFilter(filterName) {
+      currentFilter = filterName;
+      updateFilterButtons();
+      traiterEtAfficherImage();
+    }
+
+    function updateFilterButtons() {
+      document.querySelectorAll(".filter-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.filter === currentFilter);
+      });
+    }
+
+    function traiterEtAfficherImage() {
+      if (!currentRawImage) return;
+
+      // Résolution augmentée à 3200px pour préserver la netteté des chiffres manuscrits
+      const maxDim = 3200;
+      let w = currentRawImage.width;
+      let h = currentRawImage.height;
+
+      if (w > maxDim || h > maxDim) {
+        if (w > h) {
+          h = Math.round((h * maxDim) / w);
+          w = maxDim;
+        } else {
+          w = Math.round((w * maxDim) / h);
+          h = maxDim;
+        }
+      }
+
+      const canvas = document.createElement("canvas");
+      const isRotated = (imageRotation === 90 || imageRotation === 270);
+      canvas.width = isRotated ? h : w;
+      canvas.height = isRotated ? w : h;
+
+      const ctx = canvas.getContext("2d");
+      ctx.translate(canvas.width / 2, canvas.height / 2);
+      ctx.rotate((imageRotation * Math.PI) / 180);
+      ctx.drawImage(currentRawImage, -w / 2, -h / 2, w, h);
+
+      // Traitement des filtres (Mode Scanner / Contraste)
+      if (currentFilter === "scan") {
+        try {
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const d = imgData.data;
+          for (let i = 0; i < d.length; i += 4) {
+            const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            let v;
+            if (gray > 155) {
+              v = Math.min(255, gray + 45); // fond de papier blanchi, efface les ombres
+            } else if (gray < 115) {
+              v = Math.max(0, gray - 40); // traits de stylo/crayon foncés
+            } else {
+              v = gray;
+            }
+            d[i] = v;
+            d[i + 1] = v;
+            d[i + 2] = v;
+          }
+          ctx.putImageData(imgData, 0, 0);
+        } catch (e) {
+          console.warn("Filtre scanner non appliqué:", e);
+        }
+      } else if (currentFilter === "contrast") {
+        try {
+          const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const d = imgData.data;
+          const contrast = 1.35;
+          const factor = (259 * (contrast + 255)) / (255 * (259 - contrast));
+          for (let i = 0; i < d.length; i += 4) {
+            d[i] = Math.min(255, Math.max(0, factor * (d[i] - 128) + 128));
+            d[i + 1] = Math.min(255, Math.max(0, factor * (d[i + 1] - 128) + 128));
+            d[i + 2] = Math.min(255, Math.max(0, factor * (d[i + 2] - 128) + 128));
+          }
+          ctx.putImageData(imgData, 0, 0);
+        } catch (e) {
+          console.warn("Filtre contraste non appliqué:", e);
+        }
+      }
+
+      // Qualité d'encodage JPEG augmentée à 94% pour éviter les artefacts autour des chiffres
+      const optimizedDataUrl = canvas.toDataURL("image/jpeg", 0.94);
+      const [header, b64] = optimizedDataUrl.split(",");
+      imageBase64 = b64;
+      imageMime = "image/jpeg";
+
+      const previewImg = document.getElementById("preview");
+      previewImg.src = optimizedDataUrl;
+
+      document.getElementById("previewWrap").style.display = "block";
+      document.getElementById("uploadZoneCard").style.display = "none";
+      document.getElementById("analyzeCard").style.display = "block";
+      document.getElementById("resultsCard").style.display = "none";
+      extractedData = null;
     }
 
     /* ===== Extraction Directe de Texte Brut depuis le PDF (Sans IA) ===== */
@@ -540,7 +786,7 @@
           if (prenomMatch) data.prenom = prenomMatch[1].trim();
         }
 
-        // 2. Mois & Année (insensible aux accents et à la casse)
+        // 2. Mois & Année
         const cleanFull = fullText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
         for (let m = 0; m < MOIS_NOMS.length; m++) {
           const cleanMois = MOIS_NOMS[m].normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -554,7 +800,6 @@
 
         // 3. Extraction des jours (1 à 31)
         for (let j = 1; j <= 31; j++) {
-          // Chercher une ligne commençant par le numéro du jour ou contenant le jour
           const timeRegex = /\b(\d{1,2}:\d{2})\b/g;
           for (const line of lines) {
             const dayMatch = line.match(new RegExp(`^${j}\\b`)) || line.match(new RegExp(`\\bJour\\s*${j}\\b`, "i"));
@@ -565,11 +810,9 @@
                 data[`fin_${j}`] = times[1];
                 if (times.length >= 3) data[`total_${j}`] = times[times.length - 1];
               }
-              // Détecter les kilomètres
               const kmMatch = line.match(/(\d+(?:[.,]\d+)?)\s*(?:km|kms)/i);
               if (kmMatch) data[`kms_${j}`] = kmMatch[1].replace(",", ".");
 
-              // Détecter les absences
               const lineLower = line.toLowerCase();
               if (lineLower.includes("férié") || lineLower.includes("ferie")) data[`type_${j}`] = "ferie";
               else if (lineLower.includes("congé") || lineLower.includes("conge")) data[`type_${j}`] = "conge";
@@ -580,7 +823,6 @@
           }
         }
 
-        // Vérifier si des données ont été détectées
         const hasDays = Object.keys(data).some(k => k.startsWith("debut_") || k.startsWith("total_") || k.startsWith("chantier_"));
         if (!hasDays && !data.nom && !data.annee) {
           throw new Error("Structure de tableau non reconnue automatiquement. Utilisez le bouton '🤖 Analyser avec l'IA Gemini' pour une extraction intelligente.");
@@ -604,57 +846,7 @@
       }
     }
 
-    function fairePivoterImage() {
-      imageRotation = (imageRotation + 90) % 360;
-      const img = document.getElementById("preview");
-      const srcImg = new Image();
-      srcImg.onload = () => {
-        traiterEtAfficherImage(srcImg);
-      };
-      srcImg.src = img.src;
-    }
-
-    function traiterEtAfficherImage(imgObj) {
-      const maxDim = 1800;
-      let w = imgObj.width;
-      let h = imgObj.height;
-
-      if (w > maxDim || h > maxDim) {
-        if (w > h) {
-          h = Math.round((h * maxDim) / w);
-          w = maxDim;
-        } else {
-          w = Math.round((w * maxDim) / h);
-          h = maxDim;
-        }
-      }
-
-      const canvas = document.createElement("canvas");
-      const isRotated = (imageRotation === 90 || imageRotation === 270);
-      canvas.width = isRotated ? h : w;
-      canvas.height = isRotated ? w : h;
-
-      const ctx = canvas.getContext("2d");
-      ctx.translate(canvas.width / 2, canvas.height / 2);
-      ctx.rotate((imageRotation * Math.PI) / 180);
-      ctx.drawImage(imgObj, -w / 2, -h / 2, w, h);
-
-      const optimizedDataUrl = canvas.toDataURL("image/jpeg", 0.88);
-      const [header, b64] = optimizedDataUrl.split(",");
-      imageBase64 = b64;
-      imageMime = "image/jpeg";
-
-      const previewImg = document.getElementById("preview");
-      previewImg.src = optimizedDataUrl;
-
-      document.getElementById("previewWrap").style.display = "block";
-      document.getElementById("uploadZone").style.display = "none";
-      document.getElementById("analyzeCard").style.display = "block";
-      document.getElementById("resultsCard").style.display = "none";
-      extractedData = null;
-    }
-
-    /* ===== Appel de l'API Gemini (Support Photo & PDF) ===== */
+    /* ===== Appel de l'API Gemini (Support Photo Haute Résolution & PDF) ===== */
     async function analyserDocument() {
       const apiKey = (document.getElementById("apiKey").value || localStorage.getItem("gemini_api_key") || "").trim();
       if (!apiKey) {
@@ -667,65 +859,84 @@
         return;
       }
 
-      const model = document.getElementById("modelSelect").value || "gemini-2.5-flash";
+      let model = document.getElementById("modelSelect").value || "gemini-2.0-flash";
       const btn = document.getElementById("analyzeBtn");
       btn.disabled = true;
-      btn.textContent = "Analyse du document en cours…";
+      btn.textContent = "Analyse IA haute résolution en cours…";
 
       document.getElementById("resultsCard").style.display = "block";
       document.getElementById("resultsContent").innerHTML = `
         <div class="loader-wrap">
           <div class="spinner"></div>
-          <div class="loader-text">Gemini analyse le document et extrait les prestations ligne par ligne…</div>
+          <div class="loader-text">Gemini analyse l'image en haute résolution et déchiffre les écritures manuscrites…</div>
         </div>`;
 
-      const prompt = `Tu es un expert OCR et extraction de données spécialisé dans la lecture de feuilles de prestations d'heures de chantier (documents PDF, tableaux, photos ou scans).
-Analyse ce document et extrais toutes les informations ligne par ligne pour chaque jour du mois.
-Réponds UNIQUEMENT par un objet JSON valide.
+      const prompt = `Tu es un expert mondial en OCR haute précision et en extraction de données tabulaires pour le secteur du bâtiment et des travaux publics (feuilles de prestations d'heures mensuelles en Belgique/France).
 
-Format JSON attendu :
+TACHE :
+Analyse méticuleusement cette feuille d'heures mensuelle (photo ou scan) et extrais TOUTES les informations du mois, ligne par ligne pour chaque jour du mois présent sur la feuille.
+
+STRUCTURE DE LA FEUILLE (COLONNES DU TABLEAU) :
+La feuille comporte typiquement les colonnes suivantes :
+1. Jour : Numéro du jour (1 à 31).
+2. Statut / Type d'absence : Présent au travail ou motif d'absence.
+3. N° Chantier : Référence, nom ou code du chantier (ex: "CH-120", "Villa Dupont", "Bureau", "Dépôt").
+4. Localité : Ville, commune ou code postal du chantier (ex: "Bruxelles", "Namur", "Liège").
+5. Kms : Kilomètres parcourus (ex: "15", "42").
+6. Plaque : Plaque d'immatriculation du véhicule utilisé (ex: "1-TQP-700", "2-BSW-604").
+7. Début : Heure d'arrivée / début du travail (ex: "07:00", "07:30").
+8. Fin : Heure de départ / fin du travail (ex: "16:00", "16:30").
+9. A/Ent : Temps de trajet, pause ou aller-entreprise (ex: "00:00", "00:30").
+10. Total : Total d'heures prestées pour ce jour (ex: "08:00", "08:30").
+11. Chauffeur : Nom du chauffeur ou indication si l'ouvrier conduisait.
+
+RÈGLES D'INTERPRÉTATION DE L'ÉCRITURE MANUSCRITE :
+1. HEURES (Strictement format HH:MM à 2 chiffres) :
+   - Un chiffre isolé comme "7", "7h", "7h00", "7:00" ou "07" DOIT être transcrit en "07:00".
+   - "7h30", "7.30", "7:30" DOIT être transcrit en "07:30".
+   - "8", "8h" -> "08:00" ; "8h30" -> "08:30"
+   - "16", "16h", "16:00", "16.00" DOIT être transcrit en "16:00".
+   - "16h30", "16.30", "16:30" DOIT être transcrit en "16:30".
+   - "17", "17h" -> "17:00" ; "17h30" -> "17:30"
+   - Trajet A/Ent : "30m", "30min", "0.5" -> "00:30". "0" ou vide -> "00:00".
+   - Si les heures de début et fin sont présentes mais que le Total est vide, calcule le total d'heures.
+
+2. STATUTS & ABSENCES (type_J) :
+   - Si la ligne est travaillée normalement avec des heures : "travail"
+   - Si mention "Férié", "Fer", jour de fête : "ferie"
+   - Si mention "Congé", "CP", "C.P.", "Vacances", "V" : "conge"
+   - Si mention "Maladie", "Mal", "Certificat" : "maladie"
+   - Si mention "Intempéries", "Int", "Pluie", "Gel" : "intemperies"
+   - Si mention "RCR", "Repos", "Récup", "Rec" : "rcr"
+
+3. EN-TÊTE DU DOCUMENT :
+   - Nom et Prénom de l'ouvrier
+   - Mois (0=Janvier, 1=Février, 2=Mars, 3=Avril, 4=Mai, 5=Juin, 6=Juillet, 7=Août, 8=Septembre, 9=Octobre, 10=Novembre, 11=Décembre)
+   - Année (ex: "2026")
+
+4. EXIGENCES STRICTES :
+   - Ne saute AUCUN jour ouvré renseigné (parcours ligne par ligne de 1 à 31).
+   - Si un jour de weekend (Samedi ou Dimanche) est vide, barré ou sans prestation, ne mets rien pour ce jour sauf s'il y a des heures travaillées.
+   - Réponds STRICTEMENT par un objet JSON valide, sans texte d'introduction ni conclusion.
+
+FORMAT JSON ATTENDU :
 {
   "nom": "Nom",
-  "prenom": "Prenom",
-  "selectMois": 0,
+  "prenom": "Prénom",
+  "selectMois": 2,
   "annee": "2026",
-  "chantier_1": "Description", "localite_1": "Ville", "kms_1": "10",
-  "plaque_1": "1-ABC-123", "debut_1": "07:00", "fin_1": "16:00",
-  "aent_1": "00:00", "total_1": "08:30", "chauffeur_1": "Nom",
-  "type_1": "travail",
-  ... (pour chaque jour présent dans la feuille)
-}
-
-Règles de parsing strictes :
-- selectMois : entier de 0 à 11 (0=Janvier, 1=Février, 2=Mars, 3=Avril, 4=Mai, 5=Juin, 6=Juillet, 7=Août, 8=Septembre, 9=Octobre, 10=Novembre, 11=Décembre)
-- annee : chaîne "YYYY" (ex: "2026")
-- type_J : type de journée ("travail", "ferie", "conge", "maladie", "intemperies", "rcr") si absence ou mention spécifique, sinon "travail"
-- Heures au format strict "HH:MM" (ex: "07:00", "16:30")
-- kms : nombre décimal simple (ex: "12.5")
-- N'utilise aucun guillemet double à l'intérieur des valeurs texte.
-- Si une case est vide ou illisible, n'inclus pas ce champ.`;
+  "debut_1": "07:30", "fin_1": "16:00", "total_1": "08:30", "chantier_1": "CH-12", "localite_1": "Namur", "kms_1": "15", "plaque_1": "1-TQP-700", "type_1": "travail"
+}`;
 
       try {
-        const resp = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              contents: [{
-                parts: [
-                  { text: prompt },
-                  { inline_data: { mime_type: imageMime, data: imageBase64 } }
-                ]
-              }],
-              generationConfig: {
-                temperature: 0.1,
-                maxOutputTokens: 8192,
-                response_mime_type: "application/json"
-              }
-            })
-          }
-        );
+        let resp = await envoyerRequeteGemini(model, apiKey, prompt);
+
+        // Fallback automatique si le modèle choisi renvoie 404
+        if (resp.status === 404 && model !== "gemini-1.5-flash") {
+          console.warn(`Modèle ${model} indisponible (404), tentative automatique avec gemini-1.5-flash...`);
+          model = "gemini-1.5-flash";
+          resp = await envoyerRequeteGemini(model, apiKey, prompt);
+        }
 
         if (!resp.ok) {
           const errData = await resp.json().catch(() => ({}));
@@ -745,13 +956,41 @@ Règles de parsing strictes :
         document.getElementById("resultsContent").innerHTML = `
           <div class="error-box">
             <strong>❌ Échec de l'analyse :</strong> ${escapeHTML(e.message)}<br><br>
-            Astuce : Si la photo est orientée sur le côté, utilisez le bouton "🔄 Faire pivoter" avant de réanalyser.
+            💡 <strong>Conseils pour améliorer la lecture :</strong>
+            <ul style="margin: 8px 0 0 16px; padding: 0;">
+              <li>Utilisez le bouton <strong>« 🌟 Mode Scanner (N&amp;B net) »</strong> au-dessus de l'image pour effacer les ombres et faire ressortir le stylo.</li>
+              <li>Si la photo est couchée, utilisez <strong>« 🔄 +90° »</strong> pour la remettre droite.</li>
+              <li>Vous pouvez aussi sélectionner le modèle <strong>Gemini 1.5 Pro</strong> dans la liste pour les écritures difficiles.</li>
+            </ul>
           </div>`;
         showToast("Erreur lors de l'analyse", "error");
       } finally {
         btn.disabled = false;
         btn.innerHTML = "🔄 Réanalyser la photo";
       }
+    }
+
+    async function envoyerRequeteGemini(modelName, apiKey, promptText) {
+      return fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{
+              parts: [
+                { text: promptText },
+                { inline_data: { mime_type: imageMime, data: imageBase64 } }
+              ]
+            }],
+            generationConfig: {
+              temperature: 0.1,
+              maxOutputTokens: 8192,
+              response_mime_type: "application/json"
+            }
+          })
+        }
+      );
     }
 
     /**
@@ -767,7 +1006,6 @@ Règles de parsing strictes :
       if (mdMatch) {
         cleaned = mdMatch[1].trim();
       } else {
-        // Extraire tout ce qui se trouve entre le premier { et le dernier }
         const firstBrace = cleaned.indexOf("{");
         const lastBrace = cleaned.lastIndexOf("}");
         if (firstBrace !== -1 && lastBrace !== -1 && lastBrace > firstBrace) {
@@ -786,7 +1024,6 @@ Règles de parsing strictes :
           .replace(/,\s*([\}\]])/g, "$1")
           .replace(/[\r\n\t]/g, " ");
 
-        // Si le JSON a été coupé au milieu d'une chaîne
         const quoteCount = (fixed.match(/"/g) || []).length;
         if (quoteCount % 2 !== 0) {
           fixed += '"';
@@ -815,10 +1052,10 @@ Règles de parsing strictes :
         }
       } catch (e) {}
 
-      throw new Error("Impossible de décoder les données. Vérifiez que la feuille est lisible et bien orientée.");
+      throw new Error("Impossible de décoder les données. Vérifiez que la feuille est lisible, bien cadrée et droite.");
     }
 
-    /* ===== Affichage des résultats ===== */
+    /* ===== Affichage des résultats & Tableau de contrôle ===== */
     function afficherResultats(data) {
       const moisIdx = parseInt(data.selectMois ?? -1);
       const moisNom = moisIdx >= 0 ? MOIS_NOMS[moisIdx] : "Mois non spécifié";
@@ -826,7 +1063,7 @@ Règles de parsing strictes :
 
       const joursDetectes = [];
       for (let j = 1; j <= 31; j++) {
-        if (data[`debut_${j}`] || data[`chantier_${j}`] || data[`kms_${j}`] || (data[`type_${j}`] && data[`type_${j}`] !== "travail")) {
+        if (data[`debut_${j}`] || data[`fin_${j}`] || data[`total_${j}`] || data[`chantier_${j}`] || data[`kms_${j}`] || (data[`type_${j}`] && data[`type_${j}`] !== "travail")) {
           joursDetectes.push(j);
         }
       }
@@ -836,7 +1073,30 @@ Règles de parsing strictes :
         kmTotal += parseFloat(data[`kms_${j}`] || 0) || 0;
       }
 
-      const chipsHtml = joursDetectes.map(j => `<span class="day-chip">Jour ${j}</span>`).join("");
+      // Génération du tableau détaillé jour par jour pour vérification
+      let tableRows = "";
+      for (const j of joursDetectes) {
+        const typeKey = data[`type_${j}`] || "travail";
+        const typeObj = ABSENCE_TYPES[typeKey] || { label: typeKey, icon: "🔨" };
+        const debut = data[`debut_${j}`] || "-";
+        const fin = data[`fin_${j}`] || "-";
+        const total = data[`total_${j}`] || "-";
+        const chantier = data[`chantier_${j}`] || "-";
+        const localite = data[`localite_${j}`] || "";
+        const kms = data[`kms_${j}`] ? `${data[`kms_${j}`]} km` : "-";
+        const plaque = data[`plaque_${j}`] || "-";
+
+        tableRows += `
+          <tr>
+            <td style="font-weight:700;">Jour ${j}</td>
+            <td><span style="font-size:11px;">${typeObj.icon} ${escapeHTML(typeObj.label)}</span></td>
+            <td>${escapeHTML(chantier)}${localite ? ` <small style="color:var(--text-muted);">(${escapeHTML(localite)})</small>` : ""}</td>
+            <td>${escapeHTML(debut)} → ${escapeHTML(fin)}</td>
+            <td style="font-weight:700; color:var(--primary);">${escapeHTML(total)}</td>
+            <td>${escapeHTML(kms)}</td>
+            <td><small>${escapeHTML(plaque)}</small></td>
+          </tr>`;
+      }
 
       document.getElementById("resultsContent").innerHTML = `
         <table class="summary-table">
@@ -845,7 +1105,33 @@ Règles de parsing strictes :
           <tr><td>Jours avec prestations</td><td>${joursDetectes.length} jour${joursDetectes.length > 1 ? "s" : ""}</td></tr>
           ${kmTotal > 0 ? `<tr><td>Total kilomètres</td><td>${kmTotal.toFixed(1)} km</td></tr>` : ""}
         </table>
-        ${joursDetectes.length > 0 ? `<div class="day-chips">${chipsHtml}</div>` : ""}
+
+        ${joursDetectes.length > 0 ? `
+          <div style="margin: 14px 0 16px;">
+            <div style="font-size: 11px; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.05em;">
+              Détail des lignes détectées (${joursDetectes.length}) :
+            </div>
+            <div style="max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-sm);">
+              <table class="preview-days-table">
+                <thead>
+                  <tr>
+                    <th>Jour</th>
+                    <th>Statut</th>
+                    <th>Chantier</th>
+                    <th>Horaires</th>
+                    <th>Total</th>
+                    <th>Kms</th>
+                    <th>Plaque</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${tableRows}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        ` : `<p style="color:var(--danger); font-size:12px;">Aucun jour avec prestation détecté. Vérifiez l'orientation de la photo.</p>`}
+
         <button class="btn success lg" onclick="importerDansFormulaire()" style="width:100%;">
           ✅ Valider et injecter dans la feuille d'heures
         </button>`;
