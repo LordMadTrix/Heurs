@@ -571,7 +571,7 @@
           document.getElementById("analyzeCard").style.display = "block";
           document.getElementById("resultsCard").style.display = "none";
           document.getElementById("directPdfBtn").style.display = "inline-flex";
-          document.getElementById("analyzeBtn").innerHTML = "🤖 Analyser avec l'IA Gemini";
+          document.getElementById("analyzeBtn").innerHTML = "🤖 Analyser avec l'IA";
           extractedData = null;
         };
         reader.readAsDataURL(file);
@@ -770,7 +770,7 @@
         console.log("Texte extrait du PDF:", lines);
 
         if (!fullText.trim() || fullText.trim().length < 15) {
-          throw new Error("Ce document PDF ne contient pas de texte brut numérique (il s'agit probablement d'une image ou d'un scan). Utilisez le bouton '🤖 Analyser avec l'IA Gemini'.");
+          throw new Error("Ce document PDF ne contient pas de texte brut numérique (il s'agit probablement d'une image ou d'un scan). Utilisez le bouton '🤖 Analyser avec l'IA'.");
         }
 
         const data = {};
@@ -826,7 +826,7 @@
 
         const hasDays = Object.keys(data).some(k => k.startsWith("debut_") || k.startsWith("total_") || k.startsWith("chantier_"));
         if (!hasDays && !data.nom && !data.annee) {
-          throw new Error("Structure de tableau non reconnue automatiquement. Utilisez le bouton '🤖 Analyser avec l'IA Gemini' pour une extraction intelligente.");
+          throw new Error("Structure de tableau non reconnue automatiquement. Utilisez le bouton '🤖 Analyser avec l'IA' pour une extraction intelligente.");
         }
 
         extractedData = data;
@@ -838,7 +838,7 @@
         document.getElementById("resultsContent").innerHTML = `
           <div class="error-box">
             <strong>ℹ️ Information :</strong> ${escapeHTML(err.message)}<br><br>
-            👉 Cliquez sur le bouton bleu <strong>« 🤖 Analyser avec l'IA Gemini »</strong> ci-dessus pour que l'IA déchiffre automatiquement le document.
+            👉 Cliquez sur le bouton bleu <strong>« 🤖 Analyser avec l'IA »</strong> ci-dessus pour que l'IA déchiffre automatiquement le document.
           </div>`;
         showToast("Utilisez l'analyse IA pour ce type de PDF", "info");
       } finally {
@@ -998,14 +998,61 @@ FORMAT JSON ATTENDU :
       return c.toDataURL("image/jpeg", 0.9).split(",")[1];
     }
 
+    /**
+     * Les modèles de vision n'acceptent que des images : un PDF (scan) est
+     * converti en une image JPEG (pages empilées, 3 au maximum).
+     */
+    async function pdfVersImage(max = 2000) {
+      if (typeof pdfjsLib === "undefined") throw new Error("Lecteur PDF non chargé (pas d'Internet ?).");
+      const pdf = await pdfjsLib.getDocument({ data: pdfArrayBuffer.slice(0) }).promise;
+      const pages = [];
+      for (let n = 1; n <= Math.min(pdf.numPages, 3); n++) {
+        const page = await pdf.getPage(n);
+        const vue0 = page.getViewport({ scale: 1 });
+        const vue = page.getViewport({ scale: max / Math.max(vue0.width, vue0.height) });
+        const c = document.createElement("canvas");
+        c.width = Math.round(vue.width); c.height = Math.round(vue.height);
+        const ctx = c.getContext("2d");
+        ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+        await page.render({ canvasContext: ctx, viewport: vue }).promise;
+        pages.push(c);
+      }
+      const W = Math.max(...pages.map(p => p.width));
+      const H = pages.reduce((s, p) => s + p.height, 0);
+      const k = Math.min(1, 4000 / H);
+      const out = document.createElement("canvas");
+      out.width = Math.round(W * k); out.height = Math.round(H * k);
+      const octx = out.getContext("2d");
+      octx.fillStyle = "#fff"; octx.fillRect(0, 0, out.width, out.height);
+      let y = 0;
+      for (const p of pages) { octx.drawImage(p, 0, y, p.width * k, p.height * k); y += p.height * k; }
+      return out.toDataURL("image/jpeg", 0.9).split(",")[1];
+    }
+
     async function envoyerRequetePi(promptText) {
-      const image = await reduireImage(imageBase64, imageMime, 2000);
-      const resp = await fetch("/sync/vision", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({ prompt: promptText, image, mime: "image/jpeg" })
-      });
+      let image;
+      try {
+        image = imageMime === "application/pdf"
+          ? await pdfVersImage(2000)
+          : await reduireImage(imageBase64, imageMime, 2000);
+      } catch (e) {
+        throw new Error("Impossible de préparer le document pour l'envoi : " + (e.message || e));
+      }
+      let resp;
+      try {
+        resp = await fetch("/sync/vision", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "same-origin",
+          redirect: "manual",
+          body: JSON.stringify({ prompt: promptText, image, mime: "image/jpeg" })
+        });
+      } catch (e) {
+        throw new Error("Le Pi est injoignable (connexion Internet / Tailscale ?).");
+      }
+      if (resp.type === "opaqueredirect" || resp.status === 401 || resp.status === 302) {
+        throw new Error("Ta session a expiré : recharge la page pour te reconnecter, puis réessaie.");
+      }
       const data = await resp.json().catch(() => ({}));
       if (!resp.ok) throw new Error(data.message || `Le Pi a répondu ${resp.status}`);
       return data;
@@ -1037,7 +1084,54 @@ FORMAT JSON ATTENDU :
     /**
      * Décodeur JSON ultra-résilient avec réparation automatique
      */
+    /**
+     * Harmonise la réponse de l'IA avec les champs du formulaire :
+     * a_ent_J -> aent_J, heures "7h30" -> "07:30", statuts en minuscules, mois 0-11.
+     */
+    function normaliserDonnees(d) {
+      const out = {};
+      const heure = (v) => {
+        const s = String(v).trim().replace(/h$/i, "");
+        // « 8.5 » / « 0,5 » = heures décimales -> 08:30 / 00:30
+        const dec = s.match(/^(\d{1,2})[.,](\d)$/);
+        if (dec) return `${dec[1].padStart(2, "0")}:${String(Math.round(+dec[2] * 6)).padStart(2, "0")}`;
+        const m = s.match(/^(\d{1,2})(?:\s*[h:.,]\s*(\d{2}))?$/i);
+        if (!m) return String(v).trim();
+        return `${m[1].padStart(2, "0")}:${m[2] || "00"}`;
+      };
+      for (let [k, v] of Object.entries(d || {})) {
+        if (v === null || v === undefined || v === "") continue;
+        k = k.replace(/^a_?ent(?:reprise)?_(\d+)$/i, "aent_$1").replace(/^(debut|fin|total|aent|chantier|localite|kms|plaque|type|chauffeur)_0*(\d+)$/i, (_, a, n) => `${a.toLowerCase()}_${n}`);
+        if (/^(debut|fin|total|aent)_\d+$/.test(k)) v = heure(v);
+        else if (/^type_\d+$/.test(k)) {
+          const t = String(v).trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+          v = t.startsWith("intemp") ? "intemperies"
+            : t.startsWith("fer") ? "ferie"
+            : (t.startsWith("cong") || t === "cp" || t === "c.p." || t === "v" || t.startsWith("vacance")) ? "conge"
+            : t.startsWith("mal") ? "maladie"
+            : (t.startsWith("rcr") || t.startsWith("repos") || t.startsWith("recup")) ? "rcr"
+            : "travail";
+        }
+        else if (/^kms_\d+$/.test(k)) v = String(v).replace(",", ".").replace(/[^\d.]/g, "");
+        out[k] = v;
+      }
+      if (out.selectMois !== undefined) {
+        let m = parseInt(out.selectMois);
+        if (isNaN(m)) {
+          const s = String(out.selectMois).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+          m = MOIS_NOMS.findIndex(n => s.startsWith(n.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").slice(0, 4)));
+        }
+        if (m >= 0 && m <= 11) out.selectMois = m; else delete out.selectMois;
+      }
+      if (out.annee !== undefined) out.annee = String(out.annee).replace(/\D/g, "").slice(0, 4);
+      return out;
+    }
+
     function parseGeminiJSON(text) {
+      return normaliserDonnees(parseJSONBrut(text));
+    }
+
+    function parseJSONBrut(text) {
       if (!text) throw new Error("Aucune donnée textuelle reçue de l'IA.");
 
       let cleaned = text.trim();
@@ -1196,6 +1290,7 @@ FORMAT JSON ATTENDU :
       } catch (e) {}
 
       Object.assign(merged, extractedData);
+      merged._updated_at = new Date().toISOString();
 
       localStorage.setItem(key, JSON.stringify(merged));
       cloudSaveFeuille(key, merged);

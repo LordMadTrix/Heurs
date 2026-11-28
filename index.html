@@ -962,6 +962,8 @@
     function autoSave() {
       if (_activeKey) {
         const data = collectFormData();
+        // Horodatage immédiat : une saisie locale récente n'est jamais écrasée par une version plus ancienne du Pi
+        data._updated_at = new Date().toISOString();
         localStorage.setItem(_activeKey, JSON.stringify(data));
         debouncedCloudSave(_activeKey, data);
       }
@@ -1630,17 +1632,8 @@
 
       initProfilSelector();
 
-      // Récupération directe depuis le Pi au chargement
-      const client = getSupabaseClient();
-      if (client && _activeKey) {
-        try {
-          const { data: row, error } = await client.from("feuilles_heures").select("data").eq("key", _activeKey).maybeSingle();
-          if (!error && row && row.data) {
-            localStorage.setItem(_activeKey, JSON.stringify(row.data));
-            restoreFormData(row.data, true);
-          }
-        } catch (e) {}
-      }
+      // Les feuilles plus récentes du Pi arrivent via la synchronisation automatique
+      // (événement « heures-synced »), qui ne remplace jamais une saisie locale plus récente.
     }
 
     if (document.readyState === "loading") {
@@ -1649,18 +1642,18 @@
       initApp();
     }
 
-    window.addEventListener("heures-synced", () => {
-      if (_activeKey) {
-        const saved = localStorage.getItem(_activeKey);
-        if (saved) {
-          try {
-            const currentTotal = document.getElementById("totalMois")?.value;
-            if (!currentTotal || currentTotal === "00:00") {
-              restoreFormData(JSON.parse(saved), true);
-            }
-          } catch (e) {}
-        }
+    window.addEventListener("heures-synced", (e) => {
+      const keys = e.detail?.keys || [];
+      if (!_activeKey || !keys.includes(_activeKey) || hasPendingCloudSave()) return;
+      // La feuille affichée a été modifiée (ou supprimée) sur un autre appareil : on l'actualise
+      const saved = localStorage.getItem(_activeKey);
+      clearDailyData();
+      updateDateStructure();
+      if (saved) {
+        try { restoreFormData(JSON.parse(saved), true); } catch (err) {}
+        showToast("Feuille mise à jour depuis un autre appareil", "info", 2000);
       }
+      recalc();
     });
   </script>
 </body>

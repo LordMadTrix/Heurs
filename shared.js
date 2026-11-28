@@ -188,11 +188,18 @@ async function cloudSaveFeuille(key, formData) {
   }
 }
 
+let _pendingSave = null;
+
 function debouncedCloudSave(key, formData, delay = 1200) {
   if (_cloudSyncTimeout) clearTimeout(_cloudSyncTimeout);
+  // Une autre feuille attendait encore son envoi : on l'envoie tout de suite
+  if (_pendingSave && _pendingSave.key !== key) cloudSaveFeuille(_pendingSave.key, _pendingSave.data);
+  _pendingSave = { key, data: formData };
   updateCloudStatusBadge("syncing", "Sauvegarde cloud en cours...");
 
   _cloudSyncTimeout = setTimeout(async () => {
+    _cloudSyncTimeout = null;
+    _pendingSave = null;
     const success = await cloudSaveFeuille(key, formData);
     if (success) {
       updateCloudStatusBadge("connected", "Toutes les modifications sont synchronisées sur le Pi");
@@ -215,7 +222,48 @@ async function cloudDeleteFeuille(key) {
   }
 }
 
+function hasPendingCloudSave() {
+  return !!_pendingSave;
+}
+
+// Si la page se ferme pendant le délai, la dernière saisie part quand même au Pi.
+function flushPendingCloudSave() {
+  if (!_pendingSave) return;
+  const { key, data } = _pendingSave;
+  _pendingSave = null;
+  if (_cloudSyncTimeout) { clearTimeout(_cloudSyncTimeout); _cloudSyncTimeout = null; }
+  const parts = key.split("_");
+  const now = new Date().toISOString();
+  data._updated_at = now;
+  try { localStorage.setItem(key, JSON.stringify(data)); } catch (e) {}
+  const mois = parseInt(data.mois !== undefined ? data.mois : parts[2]);
+  const annee = parseInt(data.annee !== undefined ? data.annee : parts[3]);
+  try {
+    fetch(`${location.origin}/sync/feuilles_heures`, {
+      method: "POST", keepalive: true, credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key, mois: isNaN(mois) ? null : mois, annee: isNaN(annee) ? null : annee,
+        nom: (data.nom || "").trim(), prenom: (data.prenom || "").trim(), data, updated_at: now })
+    });
+  } catch (e) {}
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", flushPendingCloudSave);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushPendingCloudSave();
+  });
+}
+
+let _fullSyncEnCours = null;
+
 async function cloudFullSync(showToasts = false) {
+  // Évite deux synchronisations simultanées (chargement + clic sur « Cloud »)
+  if (_fullSyncEnCours) return _fullSyncEnCours;
+  _fullSyncEnCours = _cloudFullSync(showToasts).finally(() => { _fullSyncEnCours = null; });
+  return _fullSyncEnCours;
+}
+
+async function _cloudFullSync(showToasts = false) {
   const client = getSupabaseClient();
   if (!client) {
     if (showToasts) showToast("Synchronisation avec le Pi indisponible", "error");
@@ -226,6 +274,8 @@ async function cloudFullSync(showToasts = false) {
   updateCloudStatusBadge("syncing", "Synchronisation cloud en cours...");
   let uploaded = 0;
   let downloaded = 0;
+  let deleted = 0;
+  const receivedKeys = [];
 
   try {
     // 1. Synchroniser la configuration
@@ -242,36 +292,44 @@ async function cloudFullSync(showToasts = false) {
     }
 
     // 2. Récupérer toutes les feuilles distantes
-    const { data: remoteRows, error } = await client.from("feuilles_heures").select("*");
+    const { data: remoteRows, error } = await client.from("feuilles_heures").select("*").eq("inclure_supprimes", "1");
     if (error) throw error;
 
     const remoteMap = new Map();
-    if (remoteRows) {
-      remoteRows.forEach(row => {
-        remoteMap.set(row.key, row);
-        const localRaw = localStorage.getItem(row.key);
-        if (!localRaw) {
-          localStorage.setItem(row.key, JSON.stringify(row.data));
-          downloaded++;
-        } else {
-          try {
-            const localData = JSON.parse(localRaw);
-            const remoteTime = new Date(row.updated_at || 0).getTime();
-            const localTime = new Date(localData._updated_at || 0).getTime();
-            // Télécharger si la version distante est plus récente
-            if (remoteTime > localTime) {
-              localStorage.setItem(row.key, JSON.stringify(row.data));
-              downloaded++;
-            }
-          } catch (e) {}
+    (remoteRows || []).forEach(row => {
+      if (!row || !row.key) return;
+      remoteMap.set(row.key, row);
+      // Ne jamais écraser la feuille en cours de saisie pas encore envoyée
+      if (_pendingSave && _pendingSave.key === row.key) return;
+      const localRaw = localStorage.getItem(row.key);
+      const remoteTime = new Date(row.updated_at || 0).getTime();
+      let localTime = -1;
+      if (localRaw) {
+        try { localTime = new Date(JSON.parse(localRaw)._updated_at || 0).getTime(); } catch (e) { localTime = 0; }
+      }
+      if (row._deleted) {
+        // Supprimée sur un autre appareil : on l'efface ici aussi (sauf si modifiée depuis)
+        if (localRaw && localTime <= remoteTime) {
+          localStorage.removeItem(row.key);
+          deleted++;
+          receivedKeys.push(row.key);
         }
-      });
-    }
+        return;
+      }
+      if (!row.data) return;
+      if (remoteTime > localTime) {
+        const recu = { ...row.data, _updated_at: row.updated_at };
+        localStorage.setItem(row.key, JSON.stringify(recu));
+        downloaded++;
+        receivedKeys.push(row.key);
+      }
+    });
 
     // 3. Envoyer les feuilles locales manquantes ou plus récentes vers le cloud
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith("heures_v2_")) {
+    const localKeys = [];
+    for (let i = 0; i < localStorage.length; i++) localKeys.push(localStorage.key(i));
+    for (const k of localKeys) {
+      if (k && k.startsWith("heures_v2_") && localStorage.getItem(k) !== null) {
         const remoteRow = remoteMap.get(k);
         try {
           const localData = JSON.parse(localStorage.getItem(k));
@@ -290,12 +348,16 @@ async function cloudFullSync(showToasts = false) {
       }
     }
 
-    const totalCloud = remoteMap.size + uploaded;
+    let totalCloud = 0;
+    remoteMap.forEach(r => { if (!r._deleted) totalCloud++; });
+    for (const k of localKeys) {
+      if (k && k.startsWith("heures_v2_") && localStorage.getItem(k) !== null && (!remoteMap.get(k) || remoteMap.get(k)._deleted)) totalCloud++;
+    }
     updateCloudStatusBadge("connected", `Synchronisé avec le Pi (${totalCloud} feuille${totalCloud > 1 ? 's' : ''})`);
     if (showToasts) {
       showToast(`Synchronisation terminée ! (+${uploaded} envoyée${uploaded > 1 ? 's' : ''}, +${downloaded} reçue${downloaded > 1 ? 's' : ''})`, "success");
     }
-    window.dispatchEvent(new CustomEvent("heures-synced", { detail: { uploaded, downloaded } }));
+    window.dispatchEvent(new CustomEvent("heures-synced", { detail: { uploaded, downloaded, deleted, keys: receivedKeys } }));
   } catch (err) {
     console.error("Erreur synchronisation globale:", err);
     updateCloudStatusBadge("error", "Erreur de synchronisation avec le Pi");
