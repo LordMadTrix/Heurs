@@ -451,7 +451,8 @@
       <div style="display:flex; gap:10px; align-items:center; margin-bottom:12px; flex-wrap:wrap;">
         <label for="modelSelect" style="font-size:12px; font-weight:600; color:var(--text-muted);">Modèle d'IA :</label>
         <select id="modelSelect" style="height:36px; border:1px solid var(--border); border-radius:6px; padding:0 10px; font-family:inherit; font-size:12px; background:var(--bg-card); color:var(--text-main);">
-          <option value="gemini-2.0-flash" selected>Gemini 2.0 Flash (Recommandé - Ultra rapide &amp; très fort en OCR)</option>
+          <option value="pi" selected>🏠 Via le Pi — gratuit, sans clé (20 s à 1 min)</option>
+          <option value="gemini-2.0-flash">Gemini 2.0 Flash (Recommandé - Ultra rapide &amp; très fort en OCR)</option>
           <option value="gemini-1.5-pro">Gemini 1.5 Pro (Haute précision - Idéal écriture manuscrite difficile)</option>
           <option value="gemini-1.5-flash">Gemini 1.5 Flash (Standard)</option>
         </select>
@@ -849,7 +850,9 @@
     /* ===== Appel de l'API Gemini (Support Photo Haute Résolution & PDF) ===== */
     async function analyserDocument() {
       const apiKey = (document.getElementById("apiKey").value || localStorage.getItem("gemini_api_key") || "").trim();
-      if (!apiKey) {
+      const choix = document.getElementById("modelSelect").value || "";
+      const local = choix === "pi";
+      if (!local && !apiKey) {
         showToast("Veuillez d'abord renseigner votre clé API Gemini.", "warning");
         document.getElementById("apiKey").focus();
         return;
@@ -868,7 +871,7 @@
       document.getElementById("resultsContent").innerHTML = `
         <div class="loader-wrap">
           <div class="spinner"></div>
-          <div class="loader-text">Gemini analyse l'image en haute résolution et déchiffre les écritures manuscrites…</div>
+          <div class="loader-text">${local ? "Le Pi fait lire la feuille par une IA de vision gratuite… (20 s à 1 min)" : "Gemini analyse l'image en haute résolution et déchiffre les écritures manuscrites…"}</div>
         </div>`;
 
       const prompt = `Tu es un expert mondial en OCR haute précision et en extraction de données tabulaires pour le secteur du bâtiment et des travaux publics (feuilles de prestations d'heures mensuelles en Belgique/France).
@@ -929,6 +932,15 @@ FORMAT JSON ATTENDU :
 }`;
 
       try {
+        if (local) {
+          const { texte: rawLocal, modele: modeleUtilise } = await envoyerRequetePi(prompt);
+          console.log(`Réponse brute (${modeleUtilise}) :`, rawLocal);
+          extractedData = parseGeminiJSON(rawLocal);
+          afficherResultats(extractedData);
+          showToast(`Analyse terminée (${modeleUtilise})`, "success");
+          return;
+        }
+
         let resp = await envoyerRequeteGemini(model, apiKey, prompt);
 
         // Fallback automatique si le modèle choisi renvoie 404
@@ -968,6 +980,35 @@ FORMAT JSON ATTENDU :
         btn.disabled = false;
         btn.innerHTML = "🔄 Réanalyser la photo";
       }
+    }
+
+    /**
+     * Lecture via le Raspberry Pi (MadPI) : le Pi transmet à un modèle de vision gratuit
+     * (FreeLLMAPI), sans clé dans l'appli. L'image est réduite pour un envoi rapide.
+     */
+    async function reduireImage(base64, mime, max = 1600) {
+      const img = new Image();
+      img.src = `data:${mime};base64,${base64}`;
+      await img.decode();
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      if (k === 1) return base64;
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL("image/jpeg", 0.9).split(",")[1];
+    }
+
+    async function envoyerRequetePi(promptText) {
+      const image = await reduireImage(imageBase64, imageMime, 2000);
+      const resp = await fetch("/sync/vision", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ prompt: promptText, image, mime: "image/jpeg" })
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) throw new Error(data.message || `Le Pi a répondu ${resp.status}`);
+      return data;
     }
 
     async function envoyerRequeteGemini(modelName, apiKey, promptText) {
