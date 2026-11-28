@@ -475,7 +475,7 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="pi-sync.js"></script>
   <script src="shared.js"></script>
   <script>
     if (typeof pdfjsLib !== "undefined") {
@@ -519,7 +519,7 @@
           const cfg = await loadConfig();
           cfg.gemini_api_key = key;
           await saveConfig(cfg);
-          showToast("Clé Gemini mémorisée et synchronisée sur Supabase !", "success", 2500);
+          showToast("Clé Gemini mémorisée et synchronisée sur le Pi !", "success", 2500);
         }
       }, 600);
     }

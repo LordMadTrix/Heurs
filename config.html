@@ -373,17 +373,17 @@
 
     <!-- Base de données & Synchronisation Supabase -->
     <div class="card">
-      <h2>☁️ Base de Données &amp; Synchronisation Cloud (Supabase)</h2>
+      <h2>🏠 Synchronisation sur le Raspberry Pi</h2>
       <p style="font-size:12px; color:var(--text-muted); margin: -6px 0 14px;">
-        Synchronise automatiquement vos heures et paramètres en temps réel entre votre smartphone et votre ordinateur grâce à votre base de données gratuite Supabase.
+        Vos heures et paramètres sont enregistrés sur votre Raspberry Pi (MadPI) et synchronisés entre votre smartphone et votre ordinateur. Aucune donnée ne part dans le cloud.
       </p>
 
-      <div class="field">
+      <div class="field" hidden>
         <label for="cfg-sb-url">URL du projet Supabase</label>
         <input type="text" id="cfg-sb-url" placeholder="https://xwjgjwnzafdjrabgvpcy.supabase.co" />
       </div>
 
-      <div class="field">
+      <div class="field" hidden>
         <label for="cfg-sb-key">Clé API Publishable / Anon</label>
         <div style="display:flex; gap:8px;">
           <input type="password" id="cfg-sb-key" placeholder="sb_publishable_..." autocomplete="off" />
@@ -426,7 +426,7 @@
 
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="pi-sync.js"></script>
   <script src="shared.js"></script>
   <script>
     let cfg = { ...DEFAULT_CONFIG };
@@ -488,7 +488,7 @@
       if (result.ok) {
         statusEl.innerHTML = "✅ Connecté avec succès !";
         statusEl.style.color = "var(--success)";
-        showToast("Connexion à Supabase validée !", "success");
+        showToast("Connexion au Pi validée !", "success");
         actualiserStatsCloud();
       } else {
         statusEl.innerHTML = "❌ Erreur de connexion";
@@ -521,7 +521,7 @@
         try {
           const { count, error } = await client.from("feuilles_heures").select("*", { count: 'exact', head: true });
           if (!error && count !== null) {
-            statsEl.innerHTML = `${localCount} feuille(s) en local &nbsp;·&nbsp; <strong>${count} feuille(s) sur Supabase</strong> ☁️`;
+            statsEl.innerHTML = `${localCount} feuille(s) en local &nbsp;·&nbsp; <strong>${count} feuille(s) sur le Pi</strong> 🏠`;
           }
         } catch (e) {}
       }
@@ -695,7 +695,7 @@
       const ok = await saveConfig(cfg);
 
       if (ok) {
-        showToast("Paramètres enregistrés et synchronisés sur Supabase !", "success");
+        showToast("Paramètres enregistrés et synchronisés sur le Pi !", "success");
       } else {
         showToast("Paramètres enregistrés en local (Cloud hors-ligne)", "warning");
       }

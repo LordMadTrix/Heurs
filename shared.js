@@ -54,8 +54,9 @@ const DEFAULT_CONFIG = {
  * SUPABASE CLOUD SYNCHRONIZATION
  * ==========================================================================
  */
-const DEFAULT_SUPABASE_URL = "https://xwjgjwnzafdjrabgvpcy.supabase.co";
-const DEFAULT_SUPABASE_KEY = "sb_publishable_XtDomCqVldj_nhJp21fzaQ_ReK3bdFt";
+// Synchronisation hébergée sur le Raspberry Pi (MadPI), voir pi-sync.js
+const DEFAULT_SUPABASE_URL = location.origin;
+const DEFAULT_SUPABASE_KEY = "madpi";
 
 let _supabaseClient = null;
 let _cloudSyncTimeout = null;
@@ -69,11 +70,7 @@ function cleanSupabaseUrl(url) {
 }
 
 function getSupabaseCredentials() {
-  const rawUrl = localStorage.getItem("supabase_url") || DEFAULT_SUPABASE_URL;
-  return {
-    url: cleanSupabaseUrl(rawUrl),
-    key: (localStorage.getItem("supabase_key") || DEFAULT_SUPABASE_KEY).trim()
-  };
+  return { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_KEY };
 }
 
 function getSupabaseClient() {
@@ -94,7 +91,7 @@ function resetSupabaseClient() {
   return getSupabaseClient();
 }
 
-function updateCloudStatusBadge(status = "connected", tooltip = "Synchronisé avec le cloud Supabase") {
+function updateCloudStatusBadge(status = "connected", tooltip = "Synchronisé avec le Pi") {
   const dot = document.getElementById("navCloudStatusDot");
   const icon = document.getElementById("navCloudIcon");
   const btn = document.getElementById("navCloudSyncBtn");
@@ -115,15 +112,15 @@ function updateCloudStatusBadge(status = "connected", tooltip = "Synchronisé av
 async function testSupabaseConnection() {
   const client = getSupabaseClient();
   if (!client) {
-    return { ok: false, message: "SDK Supabase non chargé ou clé API manquante." };
+    return { ok: false, message: "Module de synchronisation non chargé." };
   }
   try {
     const { data, error } = await client.from("app_config").select("id").limit(1);
     if (error) throw error;
-    return { ok: true, message: "Connexion réussie à Supabase !" };
+    return { ok: true, message: "Connexion réussie au Pi !" };
   } catch (err) {
     console.error("Erreur test Supabase:", err);
-    return { ok: false, message: err.message || "Erreur de connexion à Supabase." };
+    return { ok: false, message: err.message || "Erreur de connexion au Pi." };
   }
 }
 
@@ -198,9 +195,9 @@ function debouncedCloudSave(key, formData, delay = 1200) {
   _cloudSyncTimeout = setTimeout(async () => {
     const success = await cloudSaveFeuille(key, formData);
     if (success) {
-      updateCloudStatusBadge("connected", "Toutes les modifications sont synchronisées sur Supabase");
+      updateCloudStatusBadge("connected", "Toutes les modifications sont synchronisées sur le Pi");
     } else {
-      updateCloudStatusBadge("error", "Erreur lors de la synchronisation cloud");
+      updateCloudStatusBadge("error", "Erreur lors de la synchronisation avec le Pi");
     }
   }, delay);
 }
@@ -221,8 +218,8 @@ async function cloudDeleteFeuille(key) {
 async function cloudFullSync(showToasts = false) {
   const client = getSupabaseClient();
   if (!client) {
-    if (showToasts) showToast("Client Supabase indisponible", "error");
-    updateCloudStatusBadge("error", "Supabase déconnecté");
+    if (showToasts) showToast("Synchronisation avec le Pi indisponible", "error");
+    updateCloudStatusBadge("error", "Pi injoignable");
     return;
   }
 
@@ -294,14 +291,14 @@ async function cloudFullSync(showToasts = false) {
     }
 
     const totalCloud = remoteMap.size + uploaded;
-    updateCloudStatusBadge("connected", `Synchronisé avec Supabase (${totalCloud} feuille${totalCloud > 1 ? 's' : ''})`);
+    updateCloudStatusBadge("connected", `Synchronisé avec le Pi (${totalCloud} feuille${totalCloud > 1 ? 's' : ''})`);
     if (showToasts) {
       showToast(`Synchronisation terminée ! (+${uploaded} envoyée${uploaded > 1 ? 's' : ''}, +${downloaded} reçue${downloaded > 1 ? 's' : ''})`, "success");
     }
     window.dispatchEvent(new CustomEvent("heures-synced", { detail: { uploaded, downloaded } }));
   } catch (err) {
     console.error("Erreur synchronisation globale:", err);
-    updateCloudStatusBadge("error", "Erreur de synchronisation Supabase");
+    updateCloudStatusBadge("error", "Erreur de synchronisation avec le Pi");
     if (showToasts) {
       showToast("Échec de la synchronisation : " + (err.message || "Erreur réseau"), "error");
     }
@@ -401,7 +398,7 @@ function toggleTheme() {
 initTheme();
 
 /**
- * Charge la configuration depuis Supabase (Cloud First), avec fallback localStorage et config.json
+ * Charge la configuration depuis le Pi (MadPI), avec fallback localStorage et config.json
  */
 async function loadConfig() {
   let config = { ...DEFAULT_CONFIG };
@@ -598,7 +595,7 @@ function initNavBar(activePage = "") {
             <li><a href="import_photo.html" class="nav-link ${activePage === 'import_photo' ? 'active' : ''}">📷 Import Photo / PDF</a></li>
             <li><a href="config.html" class="nav-link ${activePage === 'config' ? 'active' : ''}">⚙️ Paramètres</a></li>
           </ul>
-          <button type="button" class="cloud-sync-btn" id="navCloudSyncBtn" onclick="cloudFullSync(true)" title="Synchroniser avec le Cloud Supabase">
+          <button type="button" class="cloud-sync-btn" id="navCloudSyncBtn" onclick="cloudFullSync(true)" title="Synchroniser avec le Pi">
             <span class="cloud-status-dot connected" id="navCloudStatusDot"></span>
             <span id="navCloudIcon" class="cloud-sync-icon">☁️</span>
             <span>Cloud</span>

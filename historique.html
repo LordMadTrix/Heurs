@@ -315,7 +315,7 @@
     <div id="tableWrapper" class="table-scroll"></div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="pi-sync.js"></script>
   <script src="shared.js"></script>
   <script>
     let allEntries = [];
@@ -385,7 +385,7 @@
       if (confirm(`Voulez-vous supprimer définitivement la feuille :\n${label} ?`)) {
         localStorage.removeItem(key);
         await cloudDeleteFeuille(key);
-        showToast("Feuille supprimée en local et sur Supabase", "info");
+        showToast("Feuille supprimée en local et sur le Pi", "info");
         initHistory();
       }
     }

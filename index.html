@@ -599,7 +599,7 @@
   </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="pi-sync.js"></script>
   <script src="shared.js"></script>
   <script>
     let _config = { ...DEFAULT_CONFIG };
@@ -1032,7 +1032,7 @@
           restoreFormData(JSON.parse(saved), true);
         } catch (e) {}
       } else {
-        // 6. Si absent en local, récupérer directement depuis Supabase
+        // 6. Si absent en local, récupérer directement depuis le Pi
         const client = getSupabaseClient();
         if (client && _activeKey) {
           try {
@@ -1084,7 +1084,7 @@
       a.click();
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
-      showToast("Feuille sauvegardée en JSON et synchronisée sur Supabase !", "success");
+      showToast("Feuille sauvegardée en JSON et synchronisée sur le Pi !", "success");
     }
 
     /* ===== Export PDF Direct (1 Page Blanche Impeccable) ===== */
@@ -1630,7 +1630,7 @@
 
       initProfilSelector();
 
-      // Récupération directe depuis Supabase au chargement
+      // Récupération directe depuis le Pi au chargement
       const client = getSupabaseClient();
       if (client && _activeKey) {
         try {
