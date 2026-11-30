@@ -226,6 +226,36 @@ function hasPendingCloudSave() {
   return !!_pendingSave;
 }
 
+// Annule l'envoi différé d'une feuille (ex. : elle vient d'être déplacée vers une autre période).
+function cancelPendingCloudSave(key) {
+  if (!_pendingSave || (key && _pendingSave.key !== key)) return;
+  if (_cloudSyncTimeout) clearTimeout(_cloudSyncTimeout);
+  _cloudSyncTimeout = null;
+  _pendingSave = null;
+}
+
+/**
+ * Page actuellement ouverte dans la feuille d'heures (index.html).
+ * L'import photo s'y range toujours, quelle que soit la date lue sur l'image.
+ * Renvoie { key, mois, annee, nom, prenom }.
+ */
+function getPageOuverte() {
+  let periode = null;
+  try { periode = JSON.parse(localStorage.getItem("heures_active_periode") || "null"); } catch (e) {}
+  const now = new Date();
+  const mois = periode && periode.mois !== undefined && periode.mois !== "" ? String(periode.mois) : String(now.getMonth());
+  const annee = periode && periode.annee !== undefined && periode.annee !== "" ? String(periode.annee) : String(now.getFullYear());
+  const [nom = "", prenom = ""] = (localStorage.getItem("heures_active_ouvrier") || "|").split("|");
+
+  // Clé exacte de la page affichée (mémorisée par index.html), si elle correspond toujours à la période
+  let key = localStorage.getItem("heures_active_key");
+  const parts = key ? key.split("_") : [];
+  if (!key || !key.startsWith("heures_v2_") || parts[2] !== mois || parts[3] !== annee) {
+    key = getActiveStorageKey(mois, annee, nom, prenom);
+  }
+  return { key, mois, annee, nom: nom.trim(), prenom: prenom.trim() };
+}
+
 // Si la page se ferme pendant le délai, la dernière saisie part quand même au Pi.
 function flushPendingCloudSave() {
   if (!_pendingSave) return;

@@ -608,6 +608,13 @@
     let _currentAnnee = null;
     let _currentNom = null;
     let _currentPrenom = null;
+    // Vrai si la page affichée contient un import photo : elle suit alors un changement de mois / d'année
+    let _pageImportee = false;
+
+    // Mémorise la page affichée : l'import photo s'y range, quelle que soit la date de l'image
+    function memoriserPageActive() {
+      if (_activeKey) localStorage.setItem("heures_active_key", _activeKey);
+    }
 
     /* ===== Initialisation du tableau (31 jours) ===== */
     function buildTableRows() {
@@ -867,11 +874,13 @@
       data.annee = _currentAnnee !== null ? String(_currentAnnee) : (document.getElementById("annee")?.value || String(new Date().getFullYear()));
       data.nom = _currentNom !== null ? _currentNom : (document.getElementById("nom")?.value || "");
       data.prenom = _currentPrenom !== null ? _currentPrenom : (document.getElementById("prenom")?.value || "");
+      if (_pageImportee) data._import_attache = true;
       return data;
     }
 
     function restoreFormData(data, preservePeriodAndWorker = false) {
       if (!data) return;
+      _pageImportee = !!data._import_attache;
 
       if (!preservePeriodAndWorker) {
         if (data.nom !== undefined) document.getElementById("nom").value = data.nom;
@@ -914,6 +923,7 @@
     }
 
     function clearDailyData() {
+      _pageImportee = false;
       document.querySelectorAll("#heures tbody tr").forEach(tr => {
         tr.classList.remove("row-weekend", "has-hours", "row-ferie", "row-conge", "row-maladie", "row-intemperies", "row-rcr");
         tr.querySelectorAll("input").forEach(el => {
@@ -969,7 +979,95 @@
       }
     }
 
+    /**
+     * La page affichée contient un import photo et on change son mois ou son année :
+     * on déplace la page (avec son import) vers la nouvelle période au lieu de la laisser derrière.
+     * Renvoie true si la page a été déplacée.
+     */
+    async function deplacerPageImportee() {
+      const targetMois = document.getElementById("selectMois").value;
+      const targetAnnee = document.getElementById("annee").value;
+      if (targetMois === String(_currentMois) && targetAnnee === String(_currentAnnee)) return false;
+      if (!/^\d{4}$/.test(targetAnnee)) return false;
+
+      const nom = _currentNom || "";
+      const prenom = _currentPrenom || "";
+      const ancienLabel = `${MOIS_NOMS[parseInt(_currentMois)] || ""} ${_currentAnnee}`;
+      const nouveauLabel = `${MOIS_NOMS[parseInt(targetMois)] || ""} ${targetAnnee}`;
+      const cible = getActiveStorageKey(targetMois, targetAnnee, nom, prenom);
+
+      // Ne jamais écraser une feuille qui existe déjà à la nouvelle période
+      let occupee = !!localStorage.getItem(cible);
+      if (!occupee) {
+        const client = getSupabaseClient();
+        if (client) {
+          try {
+            const { data: row, error } = await client.from("feuilles_heures").select("data").eq("key", cible).maybeSingle();
+            if (!error && row && row.data) occupee = true;
+          } catch (e) {}
+        }
+      }
+      if (occupee) {
+        showToast(`${nouveauLabel} contient déjà une feuille : l'import reste sur ${ancienLabel}.`, "warning", 5000);
+        return false;
+      }
+
+      const deplacer = confirm(
+        `Cette page contient un import photo.\n\n` +
+        `OK : changer la date de la page (l'import passe de ${ancienLabel} à ${nouveauLabel}).\n` +
+        `Annuler : laisser l'import sur ${ancienLabel} et simplement afficher ${nouveauLabel}.`
+      );
+      if (!deplacer) {
+        // La page est bien datée : elle ne suivra plus les changements de mois
+        _pageImportee = false;
+        return false;
+      }
+
+      const oldKey = _activeKey;
+      const data = collectFormData();
+      data.selectMois = targetMois;
+      data.annee = targetAnnee;
+      data.nom = nom;
+      data.prenom = prenom;
+      data._import_attache = true;
+      data._updated_at = new Date().toISOString();
+
+      // Les jours fériés dépendent du calendrier : on retire ceux de l'ancienne période
+      // et on applique ceux de la nouvelle (sans toucher aux jours où des heures sont notées)
+      for (let j = 1; j <= 31; j++) {
+        const t = `type_${j}`;
+        if (data[t] === "ferie" && isBelgianHoliday(j, parseInt(_currentMois), parseInt(_currentAnnee))) data[t] = "travail";
+        if ((data[t] || "travail") === "travail" && !data[`debut_${j}`] && !data[`fin_${j}`] &&
+            isBelgianHoliday(j, parseInt(targetMois), parseInt(targetAnnee))) data[t] = "ferie";
+      }
+
+      // 1. Écrire la page à sa nouvelle date, 2. seulement ensuite retirer l'ancienne
+      cancelPendingCloudSave(oldKey);
+      localStorage.setItem(cible, JSON.stringify(data));
+      await cloudSaveFeuille(cible, data);
+      if (oldKey && oldKey !== cible) {
+        localStorage.removeItem(oldKey);
+        cloudDeleteFeuille(oldKey);
+      }
+
+      _activeKey = cible;
+      _currentMois = targetMois;
+      _currentAnnee = targetAnnee;
+      localStorage.setItem("heures_active_periode", JSON.stringify({ mois: targetMois, annee: targetAnnee }));
+      memoriserPageActive();
+
+      clearDailyData();
+      restoreFormData(data, true);
+      showToast(`Page déplacée vers ${nouveauLabel} avec son import`, "success");
+      return true;
+    }
+
     async function switchMonth(isWorkerChange = false) {
+      // 0. Page avec un import photo : l'import reste attaché à la page si on change sa date
+      if (_activeKey && !isWorkerChange && _pageImportee) {
+        if (await deplacerPageImportee()) return;
+      }
+
       // 1. Sauvegarder la feuille sortante si elle avait des données
       if (_activeKey && !isWorkerChange) {
         const currentData = collectFormData();
@@ -1047,6 +1145,7 @@
         }
       }
 
+      memoriserPageActive();
       recalc();
     }
 
@@ -1617,6 +1716,7 @@
       localStorage.setItem("heures_active_periode", JSON.stringify({ mois: targetMois, annee: targetAnnee }));
 
       _activeKey = explicitKey || getActiveStorageKey(targetMois, targetAnnee, targetNom, targetPrenom);
+      memoriserPageActive();
 
       populatePlaques();
 

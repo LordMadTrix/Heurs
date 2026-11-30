@@ -1195,6 +1195,9 @@ FORMAT JSON ATTENDU :
       const moisIdx = parseInt(data.selectMois ?? -1);
       const moisNom = moisIdx >= 0 ? MOIS_NOMS[moisIdx] : "Mois non spécifié";
       const nom = [data.nom, data.prenom].filter(Boolean).join(" ") || "Non spécifié";
+      const pageCible = getPageOuverte();
+      const pageCibleLabel = `${MOIS_NOMS[parseInt(pageCible.mois)] || ""} ${pageCible.annee}` +
+        ([pageCible.nom, pageCible.prenom].filter(Boolean).length ? ` — ${[pageCible.nom, pageCible.prenom].filter(Boolean).join(" ")}` : "");
 
       const joursDetectes = [];
       for (let j = 1; j <= 31; j++) {
@@ -1235,8 +1238,8 @@ FORMAT JSON ATTENDU :
 
       document.getElementById("resultsContent").innerHTML = `
         <table class="summary-table">
-          <tr><td>Ouvrier détecté</td><td>${escapeHTML(nom)}</td></tr>
-          <tr><td>Période</td><td>${escapeHTML(moisNom)} ${escapeHTML(String(data.annee || ""))}</td></tr>
+          <tr><td>Sera ajouté à</td><td><strong>la page ouverte : ${escapeHTML(pageCibleLabel)}</strong></td></tr>
+          <tr><td>Lu sur la feuille</td><td><small>${escapeHTML(nom)} — ${escapeHTML(moisNom)} ${escapeHTML(String(data.annee || ""))} (ignoré pour le rangement)</small></td></tr>
           <tr><td>Jours avec prestations</td><td>${joursDetectes.length} jour${joursDetectes.length > 1 ? "s" : ""}</td></tr>
           ${kmTotal > 0 ? `<tr><td>Total kilomètres</td><td>${kmTotal.toFixed(1)} km</td></tr>` : ""}
         </table>
@@ -1276,34 +1279,39 @@ FORMAT JSON ATTENDU :
     function importerDansFormulaire() {
       if (!extractedData) return;
 
-      const mois = String(extractedData.selectMois ?? new Date().getMonth());
-      const annee = String(extractedData.annee ?? new Date().getFullYear());
-      const nom = (extractedData.nom || "").trim();
-      const prenom = (extractedData.prenom || "").trim();
-      const key = getActiveStorageKey(mois, annee, nom, prenom);
+      // L'import va TOUJOURS sur la page ouverte : on ignore la date de l'image
+      // et le mois / l'année / le nom écrits en haut de la feuille photographiée.
+      const page = getPageOuverte();
+      const { key, mois, annee } = page;
 
-      // Fusionner avec les éventuelles données existantes
+      // Fusionner avec les éventuelles données existantes de cette page
       let merged = {};
       try {
         const existing = localStorage.getItem(key);
         if (existing) merged = JSON.parse(existing);
       } catch (e) {}
 
-      Object.assign(merged, extractedData);
+      const jours = { ...extractedData };
+      ["selectMois", "annee", "mois", "nom", "prenom", "selectOuvrier"].forEach(k => delete jours[k]);
+      Object.assign(merged, jours);
+
+      merged.selectMois = mois;
+      merged.annee = annee;
+      if (!merged.nom && page.nom) merged.nom = page.nom;
+      if (!merged.prenom && page.prenom) merged.prenom = page.prenom;
+      // Marque la page : si on change ensuite son mois ou son année, l'import la suit
+      merged._import_attache = true;
       merged._updated_at = new Date().toISOString();
 
       localStorage.setItem(key, JSON.stringify(merged));
       cloudSaveFeuille(key, merged);
 
       const nav = { mois, annee, key };
-      if (nom) nav.nom = nom;
-      if (prenom) nav.prenom = prenom;
+      if (merged.nom) nav.nom = merged.nom;
+      if (merged.prenom) nav.prenom = merged.prenom;
       localStorage.setItem("heures_nav", JSON.stringify(nav));
-      if (nom || prenom) {
-        localStorage.setItem("heures_active_ouvrier", `${nom}|${prenom}`);
-      }
 
-      showToast("Données injectées et synchronisées avec succès !", "success");
+      showToast(`Import ajouté à la page ouverte (${MOIS_NOMS[parseInt(mois)] || ""} ${annee})`, "success");
       setTimeout(() => {
         window.location.href = "index.html";
       }, 500);
