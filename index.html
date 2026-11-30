@@ -471,6 +471,25 @@
     .only-print {
       display: none;
     }
+
+    /* Cases remplies par l'import photo, à vérifier */
+    #heures .case-photo {
+      background-color: rgba(250, 204, 21, 0.28) !important;
+      box-shadow: inset 0 0 0 1px #f59e0b;
+    }
+    .bandeau-photo {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      margin: 0 0 10px; padding: 8px 12px; border-radius: var(--radius-sm, 6px);
+      border: 1px solid #f59e0b; background: rgba(250, 204, 21, 0.15); font-size: 13px;
+    }
+    .bandeau-photo .pastille {
+      display: inline-block; width: 14px; height: 14px; vertical-align: middle; border-radius: 3px;
+      background: rgba(250, 204, 21, 0.5); box-shadow: inset 0 0 0 1px #f59e0b;
+    }
+    @media print {
+      #heures .case-photo { background-color: transparent !important; box-shadow: none !important; }
+      .bandeau-photo { display: none !important; }
+    }
   </style>
 </head>
 
@@ -516,6 +535,11 @@
           <input id="annee" type="number" value="2026" min="2000" max="2099" style="width: 75px; text-align: center;" />
         </div>
       </div>
+    </div>
+
+    <div id="bandeauPhoto" class="bandeau-photo no-print" style="display:none">
+      <span>📷 <span class="pastille"></span> <span id="bandeauPhotoTexte">Les cases surlignées viennent de la photo : vérifiez-les.</span></span>
+      <button type="button" class="btn success sm" onclick="marquerCommeRelu()">✅ Marquer comme relu</button>
     </div>
 
     <div class="table-scroll">
@@ -613,6 +637,53 @@
     let _pageImportee = false;
     // Date du dernier import photo de la page (marque 📷 dans l'Historique), conservée à chaque sauvegarde
     let _importPhotoAt = null;
+    // Page relue après l'import (le 📷 disparaît de l'Historique)
+    let _reluAt = null;
+    // Cases remplies par la photo et pas encore touchées (surlignées en jaune)
+    let _casesPhoto = new Set();
+
+    function appliquerSurlignagePhoto() {
+      document.querySelectorAll("#heures .case-photo").forEach(el => el.classList.remove("case-photo"));
+      _casesPhoto.forEach(nom => {
+        const el = document.querySelector(`#heures [name="${CSS.escape(nom)}"]`);
+        if (el) el.classList.add("case-photo");
+      });
+      majBandeauPhoto();
+    }
+
+    function pageAReLire() {
+      return !!_importPhotoAt && !(_reluAt && _reluAt >= _importPhotoAt);
+    }
+
+    function majBandeauPhoto() {
+      const bandeau = document.getElementById("bandeauPhoto");
+      if (!bandeau) return;
+      const visible = pageAReLire() || _casesPhoto.size > 0;
+      bandeau.style.display = visible ? "" : "none";
+      if (visible) {
+        const n = document.querySelectorAll("#heures .case-photo").length;
+        document.getElementById("bandeauPhotoTexte").textContent = n
+          ? `${n} case${n > 1 ? "s surlignées viennent" : " surlignée vient"} de la photo : vérifiez-les (elles redeviennent normales dès que vous les modifiez).`
+          : "Cette page a été remplie par photo : vérifiez-la puis marquez-la comme relue.";
+      }
+    }
+
+    // Une case modifiée à la main n'est plus « de la photo »
+    function oublierCasePhoto(el) {
+      const nom = el && el.name;
+      if (!nom || !_casesPhoto.has(nom)) return;
+      _casesPhoto.delete(nom);
+      el.classList.remove("case-photo");
+      majBandeauPhoto();
+    }
+
+    function marquerCommeRelu() {
+      _reluAt = new Date().toISOString();
+      _casesPhoto.clear();
+      appliquerSurlignagePhoto();
+      autoSave();
+      showToast("Page marquée comme relue", "success");
+    }
 
     // Mémorise la page affichée : l'import photo s'y range, quelle que soit la date de l'image
     function memoriserPageActive() {
@@ -923,6 +994,8 @@
       data.prenom = _currentPrenom !== null ? _currentPrenom : (document.getElementById("prenom")?.value || "");
       if (_pageImportee) data._import_attache = true;
       if (_importPhotoAt) data._import_photo_at = _importPhotoAt;
+      if (_reluAt) data._relu_at = _reluAt;
+      if (_casesPhoto.size) data._cases_photo = [..._casesPhoto];
       return data;
     }
 
@@ -930,6 +1003,8 @@
       if (!data) return;
       _pageImportee = !!data._import_attache;
       _importPhotoAt = data._import_photo_at || null;
+      _reluAt = data._relu_at || null;
+      _casesPhoto = new Set(Array.isArray(data._cases_photo) ? data._cases_photo : []);
 
       if (!preservePeriodAndWorker) {
         if (data.nom !== undefined) document.getElementById("nom").value = data.nom;
@@ -969,11 +1044,15 @@
 
       updateDateStructure();
       recalc();
+      appliquerSurlignagePhoto();
     }
 
     function clearDailyData() {
       _pageImportee = false;
       _importPhotoAt = null;
+      _reluAt = null;
+      _casesPhoto = new Set();
+      appliquerSurlignagePhoto();
       document.querySelectorAll("#heures tbody tr").forEach(tr => {
         tr.classList.remove("row-weekend", "has-hours", "row-ferie", "row-conge", "row-maladie", "row-intemperies", "row-rcr");
         tr.querySelectorAll("input").forEach(el => {
@@ -1627,6 +1706,7 @@
 
     document.addEventListener("input", e => {
       if (["selectOuvrier", "selectMois", "annee"].includes(e.target.id)) return;
+      if (e.target.closest("#heures")) oublierCasePhoto(e.target);
       if (e.target.closest("#heures") || ["nom", "prenom"].includes(e.target.id)) {
         if (["nom", "prenom"].includes(e.target.id)) updateChauffeursDefault();
         recalc();
@@ -1636,6 +1716,7 @@
 
     document.addEventListener("change", e => {
       if (["selectOuvrier", "selectMois", "annee"].includes(e.target.id)) return;
+      if (e.target.closest("#heures")) oublierCasePhoto(e.target);
       if (e.target.closest("#heures") || ["nom", "prenom"].includes(e.target.id)) {
         if (["nom", "prenom"].includes(e.target.id)) updateChauffeursDefault();
         recalc();

@@ -1421,6 +1421,14 @@ FORMAT JSON ATTENDU :
       }
       Object.assign(merged, jours);
 
+      // Cases écrites par la photo : surlignées sur la feuille d'heures jusqu'à ce qu'on les touche
+      // (le total est recalculé par l'appli, il n'est pas surligné)
+      const casesPhoto = new Set(Array.isArray(merged._cases_photo) ? merged._cases_photo : []);
+      Object.keys(jours).forEach(k => {
+        if (/^(type|debut|fin|chantier|localite|kms|plaque|plaque_autre|aent|chauffeur)_\d+$/.test(k)) casesPhoto.add(k);
+      });
+      if (casesPhoto.size) merged._cases_photo = [...casesPhoto];
+
       // Copie de la page telle qu'avant l'import, pour pouvoir l'annuler depuis la feuille d'heures
       localStorage.setItem("heures_import_annulable", JSON.stringify({
         key, avant: avant || null, at: new Date().toISOString()

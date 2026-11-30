@@ -356,7 +356,8 @@
             prenom: (data.prenom || "").trim(),
             total: data.totalMois || "00:00",
             sup: data.heuresSup || "00:00",
-            importPhoto: data._import_photo_at || null
+            // 📷 tant que la page importée n'a pas été marquée comme relue
+            importPhoto: data._import_photo_at && !(data._relu_at && data._relu_at >= data._import_photo_at) ? data._import_photo_at : null
           });
         } catch (e) {}
       }
