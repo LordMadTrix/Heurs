@@ -157,6 +157,7 @@ async function cloudFetchConfig() {
 }
 
 async function cloudSaveFeuille(key, formData) {
+  if (key) retirerSuppressionEnAttente(key);   // la feuille existe de nouveau : plus rien à supprimer
   const client = getSupabaseClient();
   if (!client || !key || !formData) return false;
   try {
@@ -209,15 +210,72 @@ function debouncedCloudSave(key, formData, delay = 1200) {
   }, delay);
 }
 
+/*
+ * Suppressions en attente : si le Pi est injoignable au moment d'une suppression
+ * (ou d'un déplacement de page), la suppression est mémorisée et renvoyée à la
+ * prochaine synchronisation. Sans cela, l'ancienne feuille revenait du Pi.
+ */
+const CLE_SUPPRESSIONS = "heures_suppressions_en_attente";
+
+function lireSuppressionsEnAttente() {
+  try {
+    const l = JSON.parse(localStorage.getItem(CLE_SUPPRESSIONS) || "[]");
+    return Array.isArray(l) ? l.filter(s => s && s.key) : [];
+  } catch (e) { return []; }
+}
+
+function ecrireSuppressionsEnAttente(liste) {
+  if (liste.length) localStorage.setItem(CLE_SUPPRESSIONS, JSON.stringify(liste));
+  else localStorage.removeItem(CLE_SUPPRESSIONS);
+}
+
+function ajouterSuppressionEnAttente(key) {
+  const liste = lireSuppressionsEnAttente().filter(s => s.key !== key);
+  liste.push({ key, at: new Date().toISOString() });
+  ecrireSuppressionsEnAttente(liste);
+}
+
+function retirerSuppressionEnAttente(key) {
+  const liste = lireSuppressionsEnAttente();
+  if (liste.some(s => s.key === key)) ecrireSuppressionsEnAttente(liste.filter(s => s.key !== key));
+}
+
+// Une feuille recréée sur cet appareil depuis sa suppression n'est plus à supprimer
+function suppressionsToujoursValables() {
+  const liste = lireSuppressionsEnAttente();
+  const valables = liste.filter(s => localStorage.getItem(s.key) === null);
+  if (valables.length !== liste.length) ecrireSuppressionsEnAttente(valables);
+  return valables;
+}
+
+async function envoyerSuppressionsEnAttente(client) {
+  const reste = [];
+  let envoyees = 0;
+  for (const s of suppressionsToujoursValables()) {
+    try {
+      const { error } = await client.from("feuilles_heures").delete().eq("key", s.key);
+      if (error) throw error;
+      envoyees++;
+    } catch (e) {
+      reste.push(s);
+    }
+  }
+  ecrireSuppressionsEnAttente(reste);
+  return envoyees;
+}
+
 async function cloudDeleteFeuille(key) {
+  if (!key) return false;
   const client = getSupabaseClient();
-  if (!client || !key) return false;
+  if (!client) { ajouterSuppressionEnAttente(key); return false; }
   try {
     const { error } = await client.from("feuilles_heures").delete().eq("key", key);
     if (error) throw error;
+    retirerSuppressionEnAttente(key);
     return true;
   } catch (e) {
-    console.warn(`Échec suppression cloud ${key}:`, e);
+    console.warn(`Échec suppression cloud ${key} (renvoyée à la prochaine synchronisation):`, e);
+    ajouterSuppressionEnAttente(key);
     return false;
   }
 }
@@ -321,6 +379,11 @@ async function _cloudFullSync(showToasts = false) {
       }
     }
 
+    // 1b. Renvoyer les suppressions faites pendant que le Pi était injoignable
+    const suppressionsEnvoyees = await envoyerSuppressionsEnAttente(client);
+    deleted += suppressionsEnvoyees;
+    const encoreASupprimer = new Set(suppressionsToujoursValables().map(s => s.key));
+
     // 2. Récupérer toutes les feuilles distantes
     const { data: remoteRows, error } = await client.from("feuilles_heures").select("*").eq("inclure_supprimes", "1");
     if (error) throw error;
@@ -328,6 +391,8 @@ async function _cloudFullSync(showToasts = false) {
     const remoteMap = new Map();
     (remoteRows || []).forEach(row => {
       if (!row || !row.key) return;
+      // Supprimée ici mais pas encore sur le Pi : ne pas la faire revenir
+      if (encoreASupprimer.has(row.key)) return;
       remoteMap.set(row.key, row);
       // Ne jamais écraser la feuille en cours de saisie pas encore envoyée
       if (_pendingSave && _pendingSave.key === row.key) return;
