@@ -611,6 +611,8 @@
     let _currentPrenom = null;
     // Vrai si la page affichée contient un import photo : elle suit alors un changement de mois / d'année
     let _pageImportee = false;
+    // Date du dernier import photo de la page (marque 📷 dans l'Historique), conservée à chaque sauvegarde
+    let _importPhotoAt = null;
 
     // Mémorise la page affichée : l'import photo s'y range, quelle que soit la date de l'image
     function memoriserPageActive() {
@@ -920,12 +922,14 @@
       data.nom = _currentNom !== null ? _currentNom : (document.getElementById("nom")?.value || "");
       data.prenom = _currentPrenom !== null ? _currentPrenom : (document.getElementById("prenom")?.value || "");
       if (_pageImportee) data._import_attache = true;
+      if (_importPhotoAt) data._import_photo_at = _importPhotoAt;
       return data;
     }
 
     function restoreFormData(data, preservePeriodAndWorker = false) {
       if (!data) return;
       _pageImportee = !!data._import_attache;
+      _importPhotoAt = data._import_photo_at || null;
 
       if (!preservePeriodAndWorker) {
         if (data.nom !== undefined) document.getElementById("nom").value = data.nom;
@@ -969,6 +973,7 @@
 
     function clearDailyData() {
       _pageImportee = false;
+      _importPhotoAt = null;
       document.querySelectorAll("#heures tbody tr").forEach(tr => {
         tr.classList.remove("row-weekend", "has-hours", "row-ferie", "row-conge", "row-maladie", "row-intemperies", "row-rcr");
         tr.querySelectorAll("input").forEach(el => {

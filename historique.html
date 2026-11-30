@@ -355,7 +355,8 @@
             nom: (data.nom || "").trim(),
             prenom: (data.prenom || "").trim(),
             total: data.totalMois || "00:00",
-            sup: data.heuresSup || "00:00"
+            sup: data.heuresSup || "00:00",
+            importPhoto: data._import_photo_at || null
           });
         } catch (e) {}
       }
@@ -428,7 +429,7 @@
         return `
           <tr>
             <td><strong>${escapeHTML(e.nom || "—")}</strong> ${escapeHTML(e.prenom || "")}</td>
-            <td><span class="badge-mois">${moisLabel}</span></td>
+            <td><span class="badge-mois">${moisLabel}</span>${e.importPhoto ? ` <span class="badge-photo" title="Remplie par import photo le ${escapeHTML(new Date(e.importPhoto).toLocaleString("fr-BE", { dateStyle: "short", timeStyle: "short" }))} — à relire" style="cursor:help;">📷</span>` : ""}</td>
             <td><strong>${e.annee}</strong></td>
             <td>${e.joursTravailles > 0 ? e.joursTravailles + " j" : '<span class="val-muted">—</span>'}</td>
             <td class="val-accent">${e.total}</td>

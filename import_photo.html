@@ -1270,6 +1270,7 @@ FORMAT JSON ATTENDU :
           </div>
         ` : `<p style="color:var(--danger); font-size:12px;">Aucun jour avec prestation détecté. Vérifiez l'orientation de la photo.</p>`}
 
+        ${blocDifferences(data)}
         ${blocConflits(data)}
 
         <button class="btn success lg" onclick="importerDansFormulaire()" style="width:100%;">
@@ -1344,6 +1345,47 @@ FORMAT JSON ATTENDU :
         </div>`;
     }
 
+    /* ===== Avertissement : la photo ne semble pas correspondre à la page ouverte ===== */
+    // Simple information : le rangement se fait toujours sur la page ouverte.
+    function blocDifferences(data) {
+      const { page } = lirePageCible();
+      const remarques = [];
+
+      const moisPhoto = parseInt(data.selectMois);
+      const anneePhoto = String(data.annee || "").trim();
+      const moisOk = !isNaN(moisPhoto) && moisPhoto >= 0 && moisPhoto <= 11;
+      const anneeOk = /^\d{4}$/.test(anneePhoto);
+      const differentMois = moisOk && String(moisPhoto) !== String(page.mois);
+      const differenteAnnee = anneeOk && anneePhoto !== String(page.annee);
+      if (differentMois || differenteAnnee) {
+        const lu = [moisOk ? MOIS_NOMS[moisPhoto] : "", anneeOk ? anneePhoto : ""].filter(Boolean).join(" ");
+        const ouverte = `${MOIS_NOMS[parseInt(page.mois)] || ""} ${page.annee}`;
+        remarques.push(`La photo semble correspondre à <strong>${escapeHTML(lu)}</strong>, mais la page ouverte est <strong>${escapeHTML(ouverte)}</strong>.`);
+      }
+
+      const slugPhoto = slugifyWorker(data.nom, data.prenom);
+      const slugPage = slugifyWorker(page.nom, page.prenom);
+      if (slugPhoto && slugPage && slugPhoto !== slugPage) {
+        // Tolère l'ordre inversé nom / prénom et un seul des deux lu sur la photo
+        const motsPhoto = slugPhoto.split("_").filter(Boolean);
+        const motsPage = slugPage.split("_").filter(Boolean);
+        const memePersonne = motsPhoto.every(m => motsPage.includes(m));
+        if (!memePersonne) {
+          const nomPhoto = [data.nom, data.prenom].filter(Boolean).join(" ");
+          const nomPage = [page.nom, page.prenom].filter(Boolean).join(" ");
+          remarques.push(`Le nom lu sur la photo est <strong>${escapeHTML(nomPhoto)}</strong>, mais la page ouverte est celle de <strong>${escapeHTML(nomPage)}</strong>.`);
+        }
+      }
+
+      if (!remarques.length) return "";
+      return `
+        <div id="blocDifferences" style="margin: 0 0 16px; padding: 12px; border: 1px solid var(--info, #0284c7); border-radius: var(--radius-sm); background: var(--info-light, #e0f2fe);">
+          <div style="font-weight:700; margin-bottom:6px;">ℹ️ Vérifiez que c'est la bonne page</div>
+          ${remarques.map(t => `<div style="font-size:13px; margin-bottom:4px;">${t}</div>`).join("")}
+          <div style="font-size:12px; margin-top:6px;">L'import ira quand même sur la page ouverte. Si ce n'est pas la bonne, ouvrez d'abord la bonne page dans <a href="index.html">Saisie</a>, puis revenez importer.</div>
+        </div>`;
+    }
+
     function choisirTousConflits(valeur) {
       document.querySelectorAll(`#blocConflits input[type="radio"][value="${valeur}"]`).forEach(r => { r.checked = true; });
     }
@@ -1390,6 +1432,8 @@ FORMAT JSON ATTENDU :
       if (!merged.prenom && page.prenom) merged.prenom = page.prenom;
       // Marque la page : si on change ensuite son mois ou son année, l'import la suit
       merged._import_attache = true;
+      // Marque permanente « remplie par photo » (affichée 📷 dans l'Historique)
+      merged._import_photo_at = new Date().toISOString();
       merged._updated_at = new Date().toISOString();
 
       localStorage.setItem(key, JSON.stringify(merged));
