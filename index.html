@@ -589,6 +589,7 @@
       <button type="button" onclick="telechargerJSON()" class="btn primary">💾 Sauvegarder</button>
       <input type="file" id="importFile" accept=".json" style="display: none" onchange="importerJSON(event)" />
       <button type="button" onclick="document.getElementById('importFile').click()" class="btn secondary">📂 Charger</button>
+      <button type="button" id="btnAnnulerImport" onclick="annulerDernierImport()" class="btn secondary" style="display:none" title="Remet la page exactement comme avant le dernier import photo">↩️ Annuler le dernier import</button>
     </div>
 
     <p class="shortcuts-hint no-print">
@@ -614,6 +615,50 @@
     // Mémorise la page affichée : l'import photo s'y range, quelle que soit la date de l'image
     function memoriserPageActive() {
       if (_activeKey) localStorage.setItem("heures_active_key", _activeKey);
+      majBoutonAnnulerImport();
+    }
+
+    /* ===== Annulation du dernier import photo ===== */
+    function lireImportAnnulable() {
+      try { return JSON.parse(localStorage.getItem("heures_import_annulable") || "null"); } catch (e) { return null; }
+    }
+
+    function majBoutonAnnulerImport() {
+      const btn = document.getElementById("btnAnnulerImport");
+      if (!btn) return;
+      const b = lireImportAnnulable();
+      btn.style.display = b && _activeKey && b.key === _activeKey ? "" : "none";
+    }
+
+    async function annulerDernierImport() {
+      const b = lireImportAnnulable();
+      if (!b || b.key !== _activeKey) return;
+      const quand = new Date(b.at).toLocaleString("fr-BE", { dateStyle: "short", timeStyle: "short" });
+      if (!confirm(`Annuler l'import photo du ${quand} ?\n\nLa page revient exactement à son état d'avant l'import.\nAttention : les modifications faites sur cette page depuis l'import seront aussi annulées.`)) return;
+
+      cancelPendingCloudSave(_activeKey);
+      let avant = null;
+      try { avant = b.avant ? JSON.parse(b.avant) : null; } catch (e) {}
+
+      if (avant) {
+        avant.selectMois = String(_currentMois);
+        avant.annee = String(_currentAnnee);
+        avant._updated_at = new Date().toISOString();
+        localStorage.setItem(_activeKey, JSON.stringify(avant));
+        cloudSaveFeuille(_activeKey, avant);
+      } else {
+        // La page n'existait pas avant l'import : on la retire
+        localStorage.removeItem(_activeKey);
+        cloudDeleteFeuille(_activeKey);
+      }
+      localStorage.removeItem("heures_import_annulable");
+
+      clearDailyData();
+      updateDateStructure();
+      if (avant) restoreFormData(avant, true);
+      recalc();
+      majBoutonAnnulerImport();
+      showToast("Import annulé : la page est revenue à son état d'avant", "success");
     }
 
     /* ===== Initialisation du tableau (31 jours) ===== */
@@ -1048,6 +1093,13 @@
       if (oldKey && oldKey !== cible) {
         localStorage.removeItem(oldKey);
         cloudDeleteFeuille(oldKey);
+      }
+
+      // L'annulation possible de l'import suit aussi la page
+      const annulable = lireImportAnnulable();
+      if (annulable && annulable.key === oldKey) {
+        annulable.key = cible;
+        localStorage.setItem("heures_import_annulable", JSON.stringify(annulable));
       }
 
       _activeKey = cible;

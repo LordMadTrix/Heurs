@@ -1270,9 +1270,82 @@ FORMAT JSON ATTENDU :
           </div>
         ` : `<p style="color:var(--danger); font-size:12px;">Aucun jour avec prestation détecté. Vérifiez l'orientation de la photo.</p>`}
 
+        ${blocConflits(data)}
+
         <button class="btn success lg" onclick="importerDansFormulaire()" style="width:100%;">
           ✅ Valider et injecter dans la feuille d'heures
         </button>`;
+    }
+
+    /* ===== Jours déjà remplis sur la page ouverte ===== */
+    const CHAMPS_JOUR = ["type", "debut", "fin", "total", "chantier", "localite", "kms", "plaque", "plaque_autre", "aent", "chauffeur"];
+    const normChamp = v => String(v ?? "").trim().toLowerCase();
+
+    // Un jour est « rempli » s'il a des heures, un chantier, des km… ou une absence (congé, maladie…)
+    function jourRempli(d, j) {
+      return ["debut", "fin", "chantier", "localite", "kms"].some(c => normChamp(d[`${c}_${j}`])) ||
+        !["", "travail", "ferie"].includes(normChamp(d[`type_${j}`]));
+    }
+
+    function lirePageCible() {
+      const page = getPageOuverte();
+      let existant = {};
+      try { existant = JSON.parse(localStorage.getItem(page.key) || "{}") || {}; } catch (e) {}
+      return { page, existant };
+    }
+
+    // Jours remplis à la fois sur la page et sur la photo, avec des valeurs différentes
+    function trouverConflits(photo, existant) {
+      const conflits = [];
+      for (let j = 1; j <= 31; j++) {
+        if (!jourRempli(photo, j) || !jourRempli(existant, j)) continue;
+        const differe = CHAMPS_JOUR.some(c => c !== "total" && normChamp(photo[`${c}_${j}`]) &&
+          normChamp(photo[`${c}_${j}`]) !== normChamp(existant[`${c}_${j}`]));
+        if (differe) conflits.push(j);
+      }
+      return conflits;
+    }
+
+    function resumeJour(d, j) {
+      const type = d[`type_${j}`] || "travail";
+      const t = ABSENCE_TYPES[type] || { label: type, icon: "🔨" };
+      const morceaux = [];
+      if (type !== "travail") morceaux.push(`${t.icon} ${t.label}`);
+      if (d[`debut_${j}`] || d[`fin_${j}`]) morceaux.push(`${d[`debut_${j}`] || "?"} → ${d[`fin_${j}`] || "?"}`);
+      if (d[`chantier_${j}`]) morceaux.push(d[`chantier_${j}`]);
+      if (d[`kms_${j}`]) morceaux.push(`${d[`kms_${j}`]} km`);
+      return morceaux.join(" · ") || "—";
+    }
+
+    function blocConflits(data) {
+      const { page, existant } = lirePageCible();
+      const conflits = trouverConflits(data, existant);
+      if (!conflits.length) return "";
+      const lignes = conflits.map(j => `
+        <tr>
+          <td style="font-weight:700;">Jour ${j}</td>
+          <td><label style="cursor:pointer;"><input type="radio" name="choix_${j}" value="actuel" checked> ${escapeHTML(resumeJour(existant, j))}</label></td>
+          <td><label style="cursor:pointer;"><input type="radio" name="choix_${j}" value="photo"> ${escapeHTML(resumeJour(data, j))}</label></td>
+        </tr>`).join("");
+      return `
+        <div id="blocConflits" style="margin: 0 0 16px; padding: 12px; border: 1px solid var(--warning, #f59e0b); border-radius: var(--radius-sm); background: var(--warning-light, #fef3c7);">
+          <div style="font-weight:700; margin-bottom:6px;">⚠️ ${conflits.length} jour${conflits.length > 1 ? "s sont déjà remplis" : " est déjà rempli"} sur la page ouverte</div>
+          <div style="font-size:12px; margin-bottom:8px;">Choisissez pour chaque jour la version à garder. Par défaut, ce qui est déjà sur la page est conservé.</div>
+          <div style="max-height: 220px; overflow-y: auto;">
+            <table class="preview-days-table">
+              <thead><tr><th>Jour</th><th>Sur la page (garder)</th><th>Sur la photo (remplacer)</th></tr></thead>
+              <tbody>${lignes}</tbody>
+            </table>
+          </div>
+          <div style="display:flex; gap:8px; margin-top:8px; flex-wrap:wrap;">
+            <button type="button" class="btn secondary" onclick="choisirTousConflits('actuel')">Tout garder</button>
+            <button type="button" class="btn secondary" onclick="choisirTousConflits('photo')">Tout prendre de la photo</button>
+          </div>
+        </div>`;
+    }
+
+    function choisirTousConflits(valeur) {
+      document.querySelectorAll(`#blocConflits input[type="radio"][value="${valeur}"]`).forEach(r => { r.checked = true; });
     }
 
     /* ===== Injection dans index.html ===== */
@@ -1286,14 +1359,30 @@ FORMAT JSON ATTENDU :
 
       // Fusionner avec les éventuelles données existantes de cette page
       let merged = {};
+      const avant = localStorage.getItem(key);
       try {
-        const existing = localStorage.getItem(key);
-        if (existing) merged = JSON.parse(existing);
+        if (avant) merged = JSON.parse(avant) || {};
       } catch (e) {}
 
       const jours = { ...extractedData };
       ["selectMois", "annee", "mois", "nom", "prenom", "selectOuvrier"].forEach(k => delete jours[k]);
+      // Une case vide sur la photo n'efface jamais ce qui est déjà noté sur la page
+      Object.keys(jours).forEach(k => { if (jours[k] === null || jours[k] === undefined || String(jours[k]).trim() === "") delete jours[k]; });
+
+      // Jours déjà remplis : on applique le choix fait à l'écran (par défaut, on garde la page)
+      for (const j of trouverConflits(extractedData, merged)) {
+        const choix = document.querySelector(`input[name="choix_${j}"]:checked`)?.value || "actuel";
+        CHAMPS_JOUR.forEach(c => {
+          if (choix === "actuel") delete jours[`${c}_${j}`];   // la photo ne touche pas ce jour
+          else delete merged[`${c}_${j}`];                    // le jour est entièrement remplacé par la photo
+        });
+      }
       Object.assign(merged, jours);
+
+      // Copie de la page telle qu'avant l'import, pour pouvoir l'annuler depuis la feuille d'heures
+      localStorage.setItem("heures_import_annulable", JSON.stringify({
+        key, avant: avant || null, at: new Date().toISOString()
+      }));
 
       merged.selectMois = mois;
       merged.annee = annee;
