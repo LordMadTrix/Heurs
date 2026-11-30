@@ -240,11 +240,11 @@
       <div class="two-cols">
         <div class="field">
           <label for="cfg-nom-ouvrier">Nom de l'ouvrier principal (par défaut)</label>
-          <input type="text" id="cfg-nom-ouvrier" placeholder="Ex : Petit" />
+          <input type="text" id="cfg-nom-ouvrier" placeholder="Ex : Dupont" />
         </div>
         <div class="field">
           <label for="cfg-prenom-ouvrier">Prénom</label>
-          <input type="text" id="cfg-prenom-ouvrier" placeholder="Ex : Sébastien" />
+          <input type="text" id="cfg-prenom-ouvrier" placeholder="Ex : Jean" />
         </div>
       </div>
 
@@ -265,7 +265,7 @@
       <h2>Entreprise &amp; Identité Visuelle</h2>
       <div class="field">
         <label for="cfg-entreprise">Nom de l'entreprise</label>
-        <input type="text" id="cfg-entreprise" placeholder="Ex : EECOCUR" />
+        <input type="text" id="cfg-entreprise" placeholder="Ex : Mon Entreprise" />
       </div>
 
       <div class="field">
@@ -286,7 +286,12 @@
 
       <div class="field">
         <label for="cfg-email">Email destinataire des feuilles</label>
-        <input type="email" id="cfg-email" placeholder="Ex : deutsch.isabelle@eecocur.be" />
+        <input type="email" id="cfg-email" placeholder="Ex : comptabilite@exemple.be" />
+      </div>
+
+      <div class="field">
+        <label for="cfg-nom-destinataire">Prénom du destinataire (bouton « Envoyer à … »)</label>
+        <input type="text" id="cfg-nom-destinataire" placeholder="Ex : Marie" />
       </div>
     </div>
 
@@ -333,7 +338,7 @@
       <h2>Véhicules — Plaques d'immatriculation</h2>
       <div class="tag-list" id="plaques-list"></div>
       <div class="add-row">
-        <input type="text" id="new-plaque" placeholder="Ex : 1-TQP-700" maxlength="14"
+        <input type="text" id="new-plaque" placeholder="Ex : 1-ABC-123" maxlength="14"
           onkeydown="if(event.key==='Enter') ajouterPlaque()" />
         <button class="btn primary sm" onclick="ajouterPlaque()">+ Ajouter</button>
       </div>
@@ -444,6 +449,7 @@
       document.getElementById("cfg-prenom-ouvrier").value = cfg.prenom_ouvrier_defaut || "";
       document.getElementById("cfg-entreprise").value     = cfg.nom_entreprise || "";
       document.getElementById("cfg-email").value          = cfg.email_destinataire || "";
+      document.getElementById("cfg-nom-destinataire").value = cfg.nom_destinataire || "";
       document.getElementById("cfg-heures").value         = cfg.heures_normales_par_jour ?? 8;
       document.getElementById("cfg-km-chauffeur").value     = cfg.tarif_km_chauffeur > 0 ? cfg.tarif_km_chauffeur : "";
       document.getElementById("cfg-km-accompagnateur").value = cfg.tarif_km_accompagnateur > 0 ? cfg.tarif_km_accompagnateur : "";
@@ -672,6 +678,7 @@
       cfg.prenom_ouvrier_defaut    = document.getElementById("cfg-prenom-ouvrier").value.trim();
       cfg.nom_entreprise           = document.getElementById("cfg-entreprise").value.trim();
       cfg.email_destinataire       = document.getElementById("cfg-email").value.trim();
+      cfg.nom_destinataire         = document.getElementById("cfg-nom-destinataire").value.trim();
       cfg.heures_normales_par_jour = parseFloat(document.getElementById("cfg-heures").value) || 8;
       cfg.tarif_km_chauffeur       = parseFloat(document.getElementById("cfg-km-chauffeur").value) || 0;
       cfg.tarif_km_accompagnateur  = parseFloat(document.getElementById("cfg-km-accompagnateur").value) || 0;

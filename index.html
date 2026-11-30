@@ -1648,7 +1648,8 @@
       corps += `(Pensez à joindre le fichier PDF ou JSON de la feuille d'heures)\n\n`;
       corps += `Cordialement,\n${prenom} ${nom}`;
 
-      const dest = _config.email_destinataire || "deutsch.isabelle@eecocur.be";
+      // Destinataire : réglé dans les Paramètres (vide = la messagerie demandera l'adresse)
+      const dest = (_config.email_destinataire || "").trim();
       const objet = encodeURIComponent(`Heures Mensuelles - ${nom} ${prenom} - ${mois} ${annee}`);
       window.location.href = `mailto:${dest}?subject=${objet}&body=${encodeURIComponent(corps)}`;
     }
@@ -1749,11 +1750,18 @@
         logoImg.style.display = "block";
       }
 
+      // Libellé du bouton e-mail : prénom du destinataire (Paramètres), sinon déduit
+      // d'une adresse « nom.prenom@… » — aucun nom écrit en dur dans le code.
       if (_config.email_destinataire) {
         const btn = document.getElementById("btnEmail");
-        if (_config.email_destinataire.includes("isabelle")) {
-          btn.innerHTML = "✉️ Envoyer à Isabelle";
+        let prenomDest = (_config.nom_destinataire || "").trim();
+        if (!prenomDest) {
+          const morceaux = _config.email_destinataire.split("@")[0].split(".").filter(Boolean);
+          if (morceaux.length === 2 && /^[a-zà-ÿ-]+$/i.test(morceaux[1])) {
+            prenomDest = morceaux[1].charAt(0).toUpperCase() + morceaux[1].slice(1);
+          }
         }
+        if (prenomDest) btn.textContent = `✉️ Envoyer à ${prenomDest}`;
       }
 
       const datalist = document.getElementById("chantiers-list");

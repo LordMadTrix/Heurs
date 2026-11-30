@@ -1,0 +1,18 @@
+{
+  "plaques": ["1-ABC-123"],
+  "chantiers": [],
+  "email_destinataire": "comptabilite@exemple.be",
+  "nom_destinataire": "Marie",
+  "heures_normales_par_jour": 8,
+  "tarif_km_chauffeur": 0,
+  "tarif_km_accompagnateur": 0,
+  "km_aller_retour": true,
+  "nom_entreprise": "",
+  "logo_entreprise": "",
+  "nom_ouvrier_defaut": "Dupont",
+  "prenom_ouvrier_defaut": "Jean",
+  "ouvriers": [
+    { "nom": "Dupont", "prenom": "Jean" }
+  ],
+  "gemini_api_key": ""
+}

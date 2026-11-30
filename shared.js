@@ -31,21 +31,22 @@ if (typeof window !== "undefined") {
   window.TYPE_OPTIONS = TYPE_OPTIONS;
 }
 
+// Valeurs neutres : les vraies (nom, e-mail, plaques…) sont dans les Paramètres,
+// enregistrés sur le Pi, et jamais dans le code publié.
 const DEFAULT_CONFIG = {
-  plaques: ["1-TQP-700", "2-BSW-604"],
+  plaques: [],
   chantiers: [],
-  email_destinataire: "deutsch.isabelle@eecocur.be",
+  email_destinataire: "",
+  nom_destinataire: "",
   heures_normales_par_jour: 8,
   tarif_km_chauffeur: 0,
   tarif_km_accompagnateur: 0,
   km_aller_retour: true,
   nom_entreprise: "",
   logo_entreprise: "",
-  nom_ouvrier_defaut: "Petit",
-  prenom_ouvrier_defaut: "Sébastien",
-  ouvriers: [
-    { nom: "Petit", prenom: "Sébastien" }
-  ],
+  nom_ouvrier_defaut: "",
+  prenom_ouvrier_defaut: "",
+  ouvriers: [],
   gemini_api_key: ""
 };
 

@@ -490,10 +490,17 @@
     let currentRawImage = null;
     let currentFilter = "normal";
     let imageRotation = 0;
+    // Plaques enregistrées dans les Paramètres : données en exemple à l'IA (aucune plaque réelle dans le code)
+    let _plaquesConnues = [];
+    function exemplesPlaques() {
+      const p = _plaquesConnues.length ? _plaquesConnues.slice(0, 4) : ["1-ABC-123"];
+      return p.map(x => `"${String(x).replace(/"/g, "")}"`).join(", ");
+    }
 
     async function initImportPhoto() {
       initNavBar("import_photo");
       const cfg = await loadConfig();
+      _plaquesConnues = Array.isArray(cfg.plaques) ? cfg.plaques.filter(Boolean) : [];
       const savedKey = cfg.gemini_api_key || localStorage.getItem("gemini_api_key");
       if (savedKey) {
         document.getElementById("apiKey").value = savedKey;
@@ -886,7 +893,7 @@ La feuille comporte typiquement les colonnes suivantes :
 3. N° Chantier : Référence, nom ou code du chantier (ex: "CH-120", "Villa Dupont", "Bureau", "Dépôt").
 4. Localité : Ville, commune ou code postal du chantier (ex: "Bruxelles", "Namur", "Liège").
 5. Kms : Kilomètres parcourus (ex: "15", "42").
-6. Plaque : Plaque d'immatriculation du véhicule utilisé (ex: "1-TQP-700", "2-BSW-604").
+6. Plaque : Plaque d'immatriculation du véhicule utilisé (ex: ${exemplesPlaques()}).
 7. Début : Heure d'arrivée / début du travail (ex: "07:00", "07:30").
 8. Fin : Heure de départ / fin du travail (ex: "16:00", "16:30").
 9. A/Ent : Temps de trajet, pause ou aller-entreprise (ex: "00:00", "00:30").
@@ -928,7 +935,7 @@ FORMAT JSON ATTENDU :
   "prenom": "Prénom",
   "selectMois": 2,
   "annee": "2026",
-  "debut_1": "07:30", "fin_1": "16:00", "total_1": "08:30", "chantier_1": "CH-12", "localite_1": "Namur", "kms_1": "15", "plaque_1": "1-TQP-700", "type_1": "travail"
+  "debut_1": "07:30", "fin_1": "16:00", "total_1": "08:30", "chantier_1": "CH-12", "localite_1": "Namur", "kms_1": "15", "plaque_1": "1-ABC-123", "type_1": "travail"
 }`;
 
       try {

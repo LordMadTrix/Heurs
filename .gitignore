@@ -1,0 +1,3 @@
+# Configuration réelle (noms, e-mail, plaques) : reste sur le Pi, jamais publiée.
+# Modèle à copier : config.exemple.json
+config.json
